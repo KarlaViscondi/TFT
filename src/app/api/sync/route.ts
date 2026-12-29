@@ -115,11 +115,12 @@ export async function POST(request: Request) {
         continue;
       }
 
-      // Ignorar augments; manter apenas placement, level, units e traits
+      // Ignorar augments; manter placement, level, units, traits e companion
       const cleanParticipants = detail.info.participants.map((p) => ({
         puuid: p.puuid,
         placement: p.placement,
         level: p.level,
+        companion: p.companion ?? null,
         units: (p.units ?? []).map((u) => ({
           character_id: u.character_id,
           tier: u.tier,

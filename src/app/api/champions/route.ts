@@ -23,6 +23,9 @@ export async function GET(request: Request) {
       case "games":
         query = query.order("games_played", { ascending: false });
         break;
+      case "three_star":
+        query = query.order("three_star_rate", { ascending: false });
+        break;
       case "avp":
       default:
         query = query.order("avg_placement", { ascending: true });

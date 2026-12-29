@@ -194,6 +194,7 @@ async function main() {
           puuid: p.puuid,
           placement: p.placement,
           level: p.level,
+          companion: p.companion ?? null,
           units: (p.units ?? []).map((u) => ({
             character_id: u.character_id,
             tier: u.tier,

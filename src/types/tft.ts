@@ -28,12 +28,20 @@ export interface RiotMatchTrait {
   tier_total?: number;
 }
 
+export interface RiotMatchCompanion {
+  content_ID: string;
+  item_ID?: number;
+  skin_ID: number;
+  species: string;
+}
+
 export interface RiotMatchParticipant {
   puuid: string;
   placement: number;
   level: number;
   units: RiotMatchUnit[];
   traits: RiotMatchTrait[];
+  companion?: RiotMatchCompanion | null;
 }
 
 export interface RiotMatchResponse {
@@ -63,6 +71,16 @@ export interface CDragonChampion {
   cost: number;
   traits: string[];
   icon: string;
+  stats?: {
+    mana?: number;
+    initialMana?: number;
+    range?: number;
+  };
+  ability?: {
+    name: string;
+    desc: string;
+    formattedDesc: string;
+  };
 }
 
 export interface CDragonTraitEffect {
@@ -91,6 +109,28 @@ export interface CDragonItem {
   isCraftable: boolean;
 }
 
+export type AugmentTier = "silver" | "gold" | "prismatic";
+
+export type AugmentCategory =
+  | "trait"
+  | "econ"
+  | "reroll"
+  | "items"
+  | "combat_ap"
+  | "combat_ad"
+  | "combat_tank"
+  | "combat_general";
+
+export interface CDragonAugment {
+  apiName: string;
+  name: string;
+  icon: string;
+  associatedTraits: string[];
+  formattedDesc: string;
+  tier: AugmentTier;
+  category: AugmentCategory;
+}
+
 export interface CDragonSetData {
   setNumber: number;
   setName: string;
@@ -100,6 +140,7 @@ export interface CDragonSetData {
   traits: Record<string, CDragonTrait>;
   items: Record<string, CDragonItem>;
   components: CDragonItem[];
+  augments: Record<string, CDragonAugment>;
 }
 
 // ============================================================================
@@ -111,8 +152,12 @@ export interface CompCoreUnit {
   frequency: number; // % de jogos da comp que usam essa peça (0-100)
   avg_tier: number; // média de estrelas
   is_carry: boolean;
-  best_items: string[]; // top 3 item apiNames
-  alt_items: string[]; // itens substitutos (4º-6º mais usados)
+  is_item_holder?: boolean;
+  is_flex?: boolean;
+  avg_items?: number;
+  itemized_rate?: number;
+  best_items: string[]; // top 3 item apiNames (trio BiS ou fallback)
+  alt_items: string[]; // próximos 3-4 melhores itens substitutos
   suggested_row?: number; // 0 = front, 3 = back (para tabuleiro 4x7)
   suggested_col?: number; // 0..6
 }
@@ -129,6 +174,7 @@ export interface CompStatsRow {
   name: string;
   platform: string;
   tier: TierRank;
+  meta_score?: number;
   games_played: number;
   avg_placement: number;
   top4_rate: number;
@@ -146,7 +192,22 @@ export interface UnitStatsRow {
   avg_placement: number;
   top4_rate: number;
   win_rate: number;
+  three_star_rate?: number;
   best_items: string[];
+  updated_at?: string;
+}
+
+export interface TraitStatsRow {
+  id?: number;
+  trait_id: string;
+  num_units: number;
+  style: number;
+  platform: string;
+  games_played: number;
+  pick_rate: number;
+  avg_placement: number;
+  top4_rate: number;
+  win_rate: number;
   updated_at?: string;
 }
 

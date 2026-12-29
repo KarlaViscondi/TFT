@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { useCDragon } from "@/components/providers/CDragonProvider";
+import { resolveItem } from "@/lib/cdragon/assets";
+import { ItemImage } from "./ItemImage";
 
 interface ItemIconWithTooltipProps {
   itemId: string;
@@ -17,12 +19,12 @@ export function ItemIconWithTooltip({
   const { data } = useCDragon();
   const [open, setOpen] = useState(false);
 
-  const item = data?.items[itemId];
+  const item = resolveItem(itemId, data?.items);
   if (!item) {
     return (
       <span
         style={{ width: size, height: size }}
-        className={`inline-flex items-center justify-center rounded bg-slate-800 border border-slate-700 text-[9px] text-slate-400 ${className}`}
+        className={`inline-flex items-center justify-center rounded border border-white/[0.08] bg-[#131420] text-[9px] text-[#9CA3AF] ${className}`}
         title={itemId}
       >
         ?
@@ -31,7 +33,7 @@ export function ItemIconWithTooltip({
   }
 
   const recipeItems = item.composition
-    .map((compId) => data?.items[compId])
+    .map((compId) => resolveItem(compId, data?.items))
     .filter(Boolean);
 
   return (
@@ -42,48 +44,47 @@ export function ItemIconWithTooltip({
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
     >
-      <img
+      <ItemImage
+        itemId={itemId}
         src={item.icon}
         alt={item.name}
-        width={size}
-        height={size}
-        style={{ width: size, height: size }}
-        className={`rounded border border-slate-700/90 bg-slate-900 object-cover transition-transform hover:scale-110 ${className}`}
+        size={size}
+        className={`transition-transform hover:scale-110 hover:border-[#8B5CF6]/70 ${className}`}
       />
-
-      {open && (
-        <div className="pointer-events-none fixed z-50 hidden" aria-hidden />
-      )}
 
       {open && (
         <div
           role="tooltip"
-          className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 w-72 -translate-x-1/2 rounded-xl border border-slate-700 bg-[#111520] p-3 text-left shadow-2xl shadow-black/80"
+          className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 w-72 -translate-x-1/2 rounded-xl border border-[#8B5CF6]/35 bg-[#131420]/95 p-3 text-left shadow-2xl shadow-black/80 backdrop-blur-md"
         >
           <div className="flex items-center gap-2.5">
-            <img
+            <ItemImage
+              itemId={item.apiName}
               src={item.icon}
               alt={item.name}
-              className="h-9 w-9 rounded-md border border-slate-600 object-cover"
+              size={36}
+              className="rounded-md border-white/[0.12]"
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-slate-50">
+              <p className="truncate text-sm font-bold text-[#F4F4F8]">
                 {item.name}
               </p>
               {recipeItems.length === 2 && (
-                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-300">
-                  <img
+                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#C4B5FD]">
+                  <ItemImage
+                    itemId={recipeItems[0]!.apiName}
                     src={recipeItems[0]!.icon}
                     alt={recipeItems[0]!.name}
-                    className="h-4 w-4 rounded border border-slate-600"
+                    size={16}
                   />
                   <span>+</span>
-                  <img
+                  <ItemImage
+                    itemId={recipeItems[1]!.apiName}
                     src={recipeItems[1]!.icon}
                     alt={recipeItems[1]!.name}
-                    className="h-4 w-4 rounded border border-slate-600"
+                    size={16}
                   />
-                  <span className="truncate text-slate-400">
+                  <span className="truncate text-[#9CA3AF]">
                     ({recipeItems[0]!.name} + {recipeItems[1]!.name})
                   </span>
                 </div>
@@ -92,7 +93,7 @@ export function ItemIconWithTooltip({
           </div>
 
           {item.desc && (
-            <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-slate-300">
+            <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-[#D1D5DB]">
               {item.desc}
             </p>
           )}

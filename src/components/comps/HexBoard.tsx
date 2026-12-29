@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
 import { useCDragon } from "@/components/providers/CDragonProvider";
-import { getCostBorderClass } from "@/lib/cdragon/assets";
-import type { CompCoreUnit } from "@/types/tft";
+import { getCostFrameClass } from "@/lib/cdragon/assets";
+import type { CDragonSetData, CompCoreUnit } from "@/types/tft";
+import { ChampionTooltip } from "@/components/ui/ChampionTooltip";
 
 interface HexBoardProps {
   units: CompCoreUnit[];
+  resetSignal?: number;
 }
 
 interface BoardPlacement {
@@ -19,19 +20,51 @@ interface BoardPlacement {
 const ROWS = 4;
 const COLS = 7;
 
-function buildInitialPlacements(units: CompCoreUnit[]): BoardPlacement[] {
+function buildInitialPlacements(
+  units: CompCoreUnit[],
+  cdragon: CDragonSetData | null
+): BoardPlacement[] {
   const occupied = new Set<string>();
   const result: BoardPlacement[] = [];
 
+  const frontCols = [1, 3, 5, 2, 4, 0, 6];
+  const backCols = [0, 6, 1, 5, 2, 4, 3];
+  let frontIdx = 0;
+  let backIdx = 0;
+
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    let row = u.suggested_row ?? (u.is_carry ? 3 : 0);
-    let col = u.suggested_col ?? (i % COLS);
+    const champ = cdragon?.champions[u.unit_id];
+    const range = champ?.stats?.range;
+    const cost = champ?.cost ?? 1;
 
-    // Garante que não haja sobreposição
+    // Usa stats.range do CommunityDragon: range <= 2 vai para frontline (row 0/1), range >= 3 para backline (row 3/2)
+    let row: number;
+    let col: number;
+
+    if (typeof range === "number") {
+      if (range <= 2) {
+        col = frontCols[frontIdx % frontCols.length];
+        row = frontIdx >= frontCols.length ? 1 : 0;
+        frontIdx++;
+      } else {
+        col = backCols[backIdx % backCols.length];
+        row = backIdx >= backCols.length ? 2 : 3;
+        backIdx++;
+      }
+    } else if (!u.is_carry && cost <= 3) {
+      col = frontCols[frontIdx % frontCols.length];
+      row = frontIdx >= frontCols.length ? 1 : 0;
+      frontIdx++;
+    } else {
+      col = backCols[backIdx % backCols.length];
+      row = backIdx >= backCols.length ? 2 : 3;
+      backIdx++;
+    }
+
     while (occupied.has(`${row}-${col}`)) {
       col = (col + 1) % COLS;
-      if (col === (u.suggested_col ?? 0)) {
+      if (col === 0) {
         row = (row + 1) % ROWS;
       }
     }
@@ -43,17 +76,18 @@ function buildInitialPlacements(units: CompCoreUnit[]): BoardPlacement[] {
   return result;
 }
 
-export function HexBoard({ units }: HexBoardProps) {
+export function HexBoard({ units, resetSignal = 0 }: HexBoardProps) {
   const { data } = useCDragon();
   const [placements, setPlacements] = useState<BoardPlacement[]>(() =>
-    buildInitialPlacements(units)
+    buildInitialPlacements(units, data)
   );
   const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
   const [draggedUnitId, setDraggedUnitId] = useState<string | null>(null);
+  const [showNames, setShowNames] = useState(false);
 
   useEffect(() => {
-    setPlacements(buildInitialPlacements(units));
-  }, [units]);
+    setPlacements(buildInitialPlacements(units, data));
+  }, [units, data, resetSignal]);
 
   const hoveredTraits = hoveredUnitId
     ? data?.champions[hoveredUnitId]?.traits ?? []
@@ -74,7 +108,6 @@ export function HexBoard({ units }: HexBoardProps) {
       const draggedPos = { ...next[draggedIdx] };
 
       if (targetIdx !== -1) {
-        // Troca de posição com a peça de destino
         next[draggedIdx] = {
           ...next[draggedIdx],
           row: targetRow,
@@ -100,127 +133,146 @@ export function HexBoard({ units }: HexBoardProps) {
   };
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-[#0B0E16] p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h4 className="text-sm font-bold text-slate-100">
-            Tabuleiro Hexagonal Interativo (4×7)
+    <div className="flex h-full flex-col justify-between rounded-xl border border-white/[0.08] bg-[#0A0A10] p-4">
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">
+            Posicionamento (4×7)
           </h4>
-          <p className="text-xs text-slate-400">
-            Arraste e solte os campeões para testar posicionamentos. Passe o mouse para destacar sinergias.
-          </p>
+          {hoveredUnitId ? (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[11px] font-semibold text-[#C4B5FD]">
+                {data?.champions[hoveredUnitId]?.name ?? hoveredUnitId}:
+              </span>
+              {hoveredTraits.map((trName) => (
+                <span
+                  key={trName}
+                  className="rounded border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#C4B5FD]"
+                >
+                  {trName}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="text-[11px] text-[#6B7280]">
+              Arraste as peças para testar variações
+            </span>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setPlacements(buildInitialPlacements(units))}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Resetar
-        </button>
-      </div>
+        {/* Grade Hexagonal 4x7 */}
+        <div className="overflow-x-auto py-1">
+          <div className="mx-auto flex w-fit flex-col gap-1.5">
+            {Array.from({ length: ROWS }).map((_, r) => {
+              const isOddRow = r % 2 === 1;
+              return (
+                <div
+                  key={r}
+                  className={`flex gap-1.5 ${isOddRow ? "ml-6 sm:ml-7" : ""}`}
+                >
+                  {Array.from({ length: COLS }).map((__, c) => {
+                    const occupant = placements.find(
+                      (p) => p.row === r && p.col === c
+                    );
+                    const champ = occupant
+                      ? data?.champions[occupant.unit.unit_id]
+                      : null;
+                    const cost = champ?.cost ?? 1;
+                    const frameClass = getCostFrameClass(cost);
+                    const displayName =
+                      champ?.name ??
+                      occupant?.unit.unit_id.replace(/^DA_|^TFT\d+_/gi, "") ??
+                      "";
 
-      {/* Sinergias do campeão em hover */}
-      <div className="mb-3 min-h-[24px] flex flex-wrap items-center gap-1.5">
-        {hoveredUnitId ? (
-          <>
-            <span className="text-xs font-semibold text-amber-300">
-              {data?.champions[hoveredUnitId]?.name ?? hoveredUnitId}:
-            </span>
-            {hoveredTraits.map((trName) => (
-              <span
-                key={trName}
-                className="rounded bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] text-amber-200"
-              >
-                {trName}
-              </span>
-            ))}
-          </>
-        ) : (
-          <span className="text-xs text-slate-500">
-            Linha superior = Frontline (Tanques) • Linha inferior = Backline (Carries)
-          </span>
-        )}
-      </div>
+                    const sharesSynergy =
+                      occupant &&
+                      hoveredUnitId &&
+                      occupant.unit.unit_id !== hoveredUnitId &&
+                      (champ?.traits ?? []).some((t) =>
+                        hoveredTraits.includes(t)
+                      );
 
-      {/* Grade Hexagonal 4x7 */}
-      <div className="overflow-x-auto pb-2">
-        <div className="mx-auto flex w-fit flex-col gap-1.5">
-          {Array.from({ length: ROWS }).map((_, r) => {
-            const isOddRow = r % 2 === 1;
-            return (
-              <div
-                key={r}
-                className={`flex gap-1.5 ${isOddRow ? "ml-7 sm:ml-8" : ""}`}
-              >
-                {Array.from({ length: COLS }).map((__, c) => {
-                  const occupant = placements.find(
-                    (p) => p.row === r && p.col === c
-                  );
-                  const champ = occupant
-                    ? data?.champions[occupant.unit.unit_id]
-                    : null;
-                  const cost = champ?.cost ?? 1;
-                  const borderClass = getCostBorderClass(cost);
-
-                  const sharesSynergy =
-                    occupant &&
-                    hoveredUnitId &&
-                    occupant.unit.unit_id !== hoveredUnitId &&
-                    (champ?.traits ?? []).some((t) => hoveredTraits.includes(t));
-
-                  return (
-                    <div
-                      key={`${r}-${c}`}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => handleDropOnHex(r, c)}
-                      className={`tft-hex relative flex h-14 w-13 sm:h-16 sm:w-14 items-center justify-center transition-all ${
-                        occupant
-                          ? sharesSynergy
-                            ? "bg-amber-400/80 p-[3px] scale-105"
-                            : "bg-slate-700 p-[2px]"
-                          : "bg-slate-800/50 hover:bg-slate-700/60"
-                      }`}
-                    >
-                      <div className="tft-hex flex h-full w-full items-center justify-center bg-[#141926] overflow-hidden">
-                        {occupant ? (
-                          <div
-                            draggable
-                            onDragStart={() =>
-                              setDraggedUnitId(occupant.unit.unit_id)
-                            }
-                            onDragEnd={() => setDraggedUnitId(null)}
-                            onMouseEnter={() =>
-                              setHoveredUnitId(occupant.unit.unit_id)
-                            }
-                            onMouseLeave={() => setHoveredUnitId(null)}
-                            title={champ?.name ?? occupant.unit.unit_id}
-                            className={`relative h-full w-full cursor-grab active:cursor-grabbing border-2 ${borderClass} tft-hex`}
-                          >
-                            {champ?.icon ? (
-                              <img
-                                src={champ.icon}
-                                alt={champ.name}
-                                className="h-full w-full object-cover pointer-events-none"
-                              />
+                    return (
+                      <div
+                        key={`${r}-${c}`}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => handleDropOnHex(r, c)}
+                        className="relative flex flex-col items-center"
+                      >
+                        <div
+                          className={`tft-hex relative flex h-13 w-12 sm:h-14 sm:w-13 items-center justify-center transition-all ${
+                            occupant
+                              ? sharesSynergy
+                                ? "bg-[#8B5CF6] p-[3px] scale-105 shadow-[0_0_12px_rgba(139,92,246,0.7)]"
+                                : "bg-white/20 p-[2px]"
+                              : "bg-white/[0.06] hover:bg-[#8B5CF6]/30"
+                          }`}
+                        >
+                          <div className="tft-hex flex h-full w-full items-center justify-center overflow-hidden bg-[#131420]">
+                            {occupant ? (
+                              <ChampionTooltip
+                                unitId={occupant.unit.unit_id}
+                                fallbackItems={occupant.unit.best_items}
+                              >
+                                <div
+                                  draggable
+                                  onDragStart={() =>
+                                    setDraggedUnitId(occupant.unit.unit_id)
+                                  }
+                                  onDragEnd={() => setDraggedUnitId(null)}
+                                  onMouseEnter={() =>
+                                    setHoveredUnitId(occupant.unit.unit_id)
+                                  }
+                                  onMouseLeave={() => setHoveredUnitId(null)}
+                                  className={`tft-hex relative h-12 w-11 sm:h-13 sm:w-12 cursor-grab active:cursor-grabbing ${frameClass}`}
+                                >
+                                  <div className="tft-hex relative z-10 h-full w-full overflow-hidden bg-[#0A0A10]">
+                                    {champ?.icon ? (
+                                      <img
+                                        src={champ.icon}
+                                        alt={champ.name}
+                                        className="pointer-events-none h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-[#9CA3AF]">
+                                        {displayName.slice(0, 3)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </ChampionTooltip>
                             ) : (
-                              <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-slate-300">
-                                {occupant.unit.unit_id.slice(-4)}
-                              </span>
+                              <span className="text-[10px] text-white/15">•</span>
                             )}
                           </div>
-                        ) : (
-                          <span className="text-[10px] text-slate-700">•</span>
+                        </div>
+
+                        {showNames && occupant && (
+                          <span className="mt-0.5 max-w-[52px] truncate rounded bg-[#131420]/90 px-1 text-[9px] font-medium text-[#D1D5DB]">
+                            {displayName}
+                          </span>
                         )}
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
         </div>
+      </div>
+
+      {/* Toggle "Mostrar nomes" logo abaixo do tabuleiro */}
+      <div className="mt-3 flex items-center justify-center border-t border-white/[0.06] pt-2.5">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#9CA3AF] hover:text-[#F4F4F8]">
+          <input
+            type="checkbox"
+            checked={showNames}
+            onChange={(e) => setShowNames(e.target.checked)}
+            className="accent-[#8B5CF6]"
+          />
+          <span>Mostrar nomes</span>
+        </label>
       </div>
     </div>
   );

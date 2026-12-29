@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS public.comp_stats (
   name           text NOT NULL,
   platform       text NOT NULL, -- 'global' ou código da plataforma (ex: 'br1')
   tier           text NOT NULL CHECK (tier IN ('S', 'A', 'B', 'C')),
+  meta_score     numeric(6, 3) NOT NULL DEFAULT 0,
   games_played   integer NOT NULL DEFAULT 0,
   avg_placement  numeric(4, 2) NOT NULL,
   top4_rate      numeric(5, 2) NOT NULL,
@@ -51,11 +52,12 @@ CREATE TABLE IF NOT EXISTS public.unit_stats (
   id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   unit_id        text NOT NULL,
   platform       text NOT NULL, -- 'global' ou código da plataforma
-  games_played   integer NOT NULL DEFAULT 0,
-  avg_placement  numeric(4, 2) NOT NULL,
-  top4_rate      numeric(5, 2) NOT NULL,
-  win_rate       numeric(5, 2) NOT NULL,
-  best_items     jsonb NOT NULL DEFAULT '[]'::jsonb,
+  games_played    integer NOT NULL DEFAULT 0,
+  avg_placement   numeric(4, 2) NOT NULL,
+  top4_rate       numeric(5, 2) NOT NULL,
+  win_rate        numeric(5, 2) NOT NULL,
+  three_star_rate numeric(5, 2) NOT NULL DEFAULT 0,
+  best_items      jsonb NOT NULL DEFAULT '[]'::jsonb,
   updated_at     timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uq_unit_stats_id_platform UNIQUE (unit_id, platform)
 );
@@ -80,7 +82,26 @@ CREATE TABLE IF NOT EXISTS public.item_stats (
 CREATE INDEX IF NOT EXISTS idx_item_stats_platform_avp
   ON public.item_stats (platform, avg_placement ASC);
 
--- 5. Logs de Sincronização
+-- 5. Estatísticas Agregadas de Sinergias (Trait + Breakpoint)
+CREATE TABLE IF NOT EXISTS public.trait_stats (
+  id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  trait_id       text NOT NULL,
+  num_units      integer NOT NULL,
+  style          integer NOT NULL DEFAULT 1,
+  platform       text NOT NULL,
+  games_played   integer NOT NULL DEFAULT 0,
+  pick_rate      numeric(5, 2) NOT NULL DEFAULT 0,
+  avg_placement  numeric(4, 2) NOT NULL,
+  top4_rate      numeric(5, 2) NOT NULL,
+  win_rate       numeric(5, 2) NOT NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_trait_stats_id_units_platform UNIQUE (trait_id, num_units, platform)
+);
+
+CREATE INDEX IF NOT EXISTS idx_trait_stats_platform_avp
+  ON public.trait_stats (platform, avg_placement ASC);
+
+-- 6. Logs de Sincronização
 CREATE TABLE IF NOT EXISTS public.sync_logs (
   id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   platform         text NOT NULL,
@@ -102,6 +123,7 @@ ALTER TABLE public.matches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.comp_stats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.unit_stats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.item_stats ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.trait_stats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sync_logs ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public read comp_stats" ON public.comp_stats;
@@ -119,6 +141,12 @@ CREATE POLICY "Public read unit_stats"
 DROP POLICY IF EXISTS "Public read item_stats" ON public.item_stats;
 CREATE POLICY "Public read item_stats"
   ON public.item_stats FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Public read trait_stats" ON public.trait_stats;
+CREATE POLICY "Public read trait_stats"
+  ON public.trait_stats FOR SELECT
   TO anon, authenticated
   USING (true);
 

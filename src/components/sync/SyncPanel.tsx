@@ -116,13 +116,13 @@ export function SyncPanel() {
   return (
     <div className="space-y-5">
       {authWarning && (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-500/50 bg-amber-950/40 p-4 text-amber-200">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+        <div className="flex items-start gap-3 rounded-xl border border-rose-500/45 bg-rose-950/35 p-4 text-rose-200">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
           <div>
-            <h3 className="text-sm font-bold text-amber-300">
+            <h3 className="text-sm font-bold text-rose-300">
               RIOT_API_KEY Expirada ou Inválida (401/403)
             </h3>
-            <p className="mt-1 text-xs leading-relaxed text-amber-100/90">
+            <p className="mt-1 text-xs leading-relaxed text-rose-100/90">
               {authWarning}
             </p>
           </div>
@@ -130,17 +130,17 @@ export function SyncPanel() {
       )}
 
       {/* Controles */}
-      <div className="rounded-xl border border-slate-800 bg-[#111520] p-5">
+      <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-5">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
               Servidor
             </label>
             <select
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
               disabled={syncing}
-              className="w-full rounded-lg border border-slate-700 bg-[#090B10] px-3 py-2 text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
+              className="w-full rounded-lg border border-white/[0.08] bg-[#0A0A10] px-3 py-2 text-sm text-[#F4F4F8] focus:border-[#8B5CF6] focus:outline-none"
             >
               {PLATFORMS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -151,14 +151,14 @@ export function SyncPanel() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
               Partidas por lote
             </label>
             <select
               value={maxMatches}
               onChange={(e) => setMaxMatches(Number(e.target.value))}
               disabled={syncing}
-              className="w-full rounded-lg border border-slate-700 bg-[#090B10] px-3 py-2 text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
+              className="w-full rounded-lg border border-white/[0.08] bg-[#0A0A10] px-3 py-2 text-sm text-[#F4F4F8] focus:border-[#8B5CF6] focus:outline-none"
             >
               <option value={10}>10 partidas (Rápido)</option>
               <option value={20}>20 partidas (Padrão)</option>
@@ -171,7 +171,7 @@ export function SyncPanel() {
               type="button"
               disabled={syncing || aggregating}
               onClick={() => runSyncForPlatforms([platform])}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition-colors"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#8B5CF6] px-4 py-2 text-sm font-bold text-white shadow-sm shadow-[#8B5CF6]/25 hover:bg-[#A78BFA] disabled:opacity-50 transition-colors"
             >
               <Play className="h-4 w-4" />
               {syncing ? "Sincronizando..." : `Sincronizar ${platform.toUpperCase()}`}
@@ -183,16 +183,16 @@ export function SyncPanel() {
               type="button"
               disabled={syncing || aggregating}
               onClick={() => runSyncForPlatforms([...MAIN_QUEUE_PLATFORMS])}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-700 disabled:opacity-50 transition-colors"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-[#0A0A10] px-4 py-2 text-sm font-semibold text-[#F4F4F8] hover:border-[#8B5CF6]/45 hover:bg-[#191B2B] disabled:opacity-50 transition-colors"
             >
-              <Server className="h-4 w-4 text-sky-400" />
+              <Server className="h-4 w-4 text-[#A78BFA]" />
               Fila Principais (BR/NA/KR/EUW)
             </button>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-          <p className="text-xs text-slate-400">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4">
+          <p className="text-xs text-[#9CA3AF]">
             Respeita rate limit (~1.2s/req), ignora partidas já salvas e filtra apenas ranqueadas (queue 1100).
           </p>
 
@@ -200,7 +200,7 @@ export function SyncPanel() {
             type="button"
             disabled={syncing || aggregating}
             onClick={handleAggregateOnly}
-            className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#8B5CF6]/45 bg-[#8B5CF6]/15 px-3 py-1.5 text-xs font-semibold text-[#C4B5FD] hover:bg-[#8B5CF6]/25 disabled:opacity-50 transition-colors"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${aggregating ? "animate-spin" : ""}`}
@@ -212,9 +212,9 @@ export function SyncPanel() {
         {/* Barra de progresso */}
         {(syncing || progress > 0) && (
           <div className="mt-4">
-            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[#0A0A10]">
               <div
-                className="h-full bg-gradient-to-r from-amber-500 to-orange-500 transition-all duration-500"
+                className="h-full bg-gradient-to-r from-[#8B5CF6] to-[#C4B5FD] transition-all duration-500"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -223,7 +223,7 @@ export function SyncPanel() {
 
         {/* Console em tempo real */}
         {liveLogs.length > 0 && (
-          <div className="mt-4 max-h-48 overflow-y-auto rounded-lg border border-slate-800 bg-[#090B10] p-3 font-mono text-xs text-slate-300 space-y-1">
+          <div className="mt-4 max-h-48 overflow-y-auto rounded-lg border border-white/[0.08] bg-[#0A0A10] p-3 font-mono text-xs text-[#D1D5DB] space-y-1">
             {liveLogs.map((line, i) => (
               <div key={i}>{line}</div>
             ))}
@@ -232,31 +232,31 @@ export function SyncPanel() {
       </div>
 
       {/* Histórico sync_logs */}
-      <div className="rounded-xl border border-slate-800 bg-[#111520] p-5">
+      <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-5">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Database className="h-4 w-4 text-amber-400" />
-            <h2 className="text-sm font-bold text-slate-100">
+            <Database className="h-4 w-4 text-[#A78BFA]" />
+            <h2 className="text-sm font-bold text-[#F4F4F8]">
               Histórico de Sincronização (sync_logs)
             </h2>
           </div>
           <button
             type="button"
             onClick={loadDbLogs}
-            className="text-xs text-slate-400 hover:text-slate-200"
+            className="text-xs text-[#9CA3AF] hover:text-[#F4F4F8]"
           >
             Atualizar
           </button>
         </div>
 
         {dbLogs.length === 0 ? (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[#6B7280]">
             Nenhum log registrado ainda no Supabase.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-slate-400 uppercase">
+              <thead className="border-b border-white/[0.08] text-[#9CA3AF] uppercase">
                 <tr>
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4">Servidor</th>
@@ -265,35 +265,35 @@ export function SyncPanel() {
                   <th className="py-2">Data</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-white/[0.06]">
                 {dbLogs.map((log) => (
                   <tr key={log.id}>
                     <td className="py-2.5 pr-4">
                       {log.status === "success" ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Sucesso
                         </span>
                       ) : log.status === "partial" ? (
-                        <span className="text-amber-400 font-semibold">
+                        <span className="font-semibold text-amber-400">
                           Parcial
                         </span>
                       ) : (
-                        <span className="text-rose-400 font-semibold">
+                        <span className="font-semibold text-rose-400">
                           Erro
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 pr-4 uppercase font-semibold text-slate-200">
+                    <td className="py-2.5 pr-4 uppercase font-semibold text-[#F4F4F8]">
                       {log.platform}
                     </td>
-                    <td className="py-2.5 pr-4 text-slate-300">
+                    <td className="py-2.5 pr-4 text-[#9CA3AF]">
                       {log.matches_fetched}
                     </td>
-                    <td className="py-2.5 pr-4 text-slate-400 max-w-md truncate">
+                    <td className="py-2.5 pr-4 text-[#9CA3AF] max-w-md truncate">
                       {log.message || "—"}
                     </td>
-                    <td className="py-2.5 text-slate-500 whitespace-nowrap">
+                    <td className="py-2.5 text-[#6B7280] whitespace-nowrap">
                       {new Date(log.created_at).toLocaleString("pt-BR")}
                     </td>
                   </tr>

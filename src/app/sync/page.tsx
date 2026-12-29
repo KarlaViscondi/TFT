@@ -9,7 +9,7 @@ export default function SyncPage() {
           Painel de Sincronização (Riot API)
         </h1>
         <p className="mt-1 text-sm text-slate-400">
-          Colete partidas ranqueadas de jogadores Challenger/GM/Master por região e reprocessse as estatísticas.
+          Colete partidas ranqueadas de jogadores Challenger/GM/Master por região e reprocesse as estatísticas.
         </p>
       </div>
 

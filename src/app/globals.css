@@ -1,8 +1,14 @@
 @import "tailwindcss";
 
 :root {
-  --background: #090b10;
-  --foreground: #f8fafc;
+  --background: #0a0a10;
+  --foreground: #f4f4f8;
+  --surface: #131420;
+  --surface-hover: #191b2b;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-active: rgba(139, 92, 246, 0.45);
+  --accent: #8b5cf6;
+  --accent-hover: #a78bfa;
 }
 
 @theme inline {
@@ -17,8 +23,8 @@ html {
 }
 
 body {
-  background-color: #090b10;
-  color: #f8fafc;
+  background-color: #0a0a10;
+  color: #f4f4f8;
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
 }
 
@@ -27,21 +33,182 @@ body {
   clip-path: polygon(50% 0%, 96% 25%, 96% 75%, 50% 100%, 4% 75%, 4% 25%);
 }
 
-/* Scrollbar discreta para tema escuro */
+/* ============================================================================
+   Bordas de Campeões por Custo com Luz Girando (@property + conic-gradient)
+   Funciona tanto em cantos arredondados quanto em hexágonos (clip-path).
+   ============================================================================ */
+
+@property --border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes spin-cost-border {
+  to {
+    --border-angle: 360deg;
+  }
+}
+
+.cost-border-1,
+.cost-frame-1 {
+  padding: 2px;
+  background: #6b7280;
+}
+
+.cost-border-2,
+.cost-frame-2 {
+  padding: 2px;
+  background: #22c55e;
+}
+
+.cost-spin-1 {
+  background: conic-gradient(
+    from var(--border-angle),
+    #4b5563 0deg,
+    #9ca3af 230deg,
+    #e5e7eb 310deg,
+    #4b5563 360deg
+  );
+  animation: spin-cost-border 4.5s linear infinite;
+}
+
+.cost-spin-2 {
+  background: conic-gradient(
+    from var(--border-angle),
+    #15803d 0deg,
+    #22c55e 230deg,
+    #86efac 310deg,
+    #15803d 360deg
+  );
+  animation: spin-cost-border 4.5s linear infinite;
+}
+
+.cost-border-3,
+.cost-frame-3,
+.cost-spin-3 {
+  padding: 2px;
+  background: conic-gradient(
+    from var(--border-angle),
+    #1d4ed8 0deg,
+    #3b82f6 240deg,
+    #93c5fd 310deg,
+    #1d4ed8 360deg
+  );
+  animation: spin-cost-border 4.5s linear infinite;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.3);
+}
+
+.cost-border-4,
+.cost-frame-4,
+.cost-spin-4 {
+  padding: 2.5px;
+  background: conic-gradient(
+    from var(--border-angle),
+    #6b21a8 0deg,
+    #a855f7 220deg,
+    #f0abfc 300deg,
+    #ffffff 328deg,
+    #6b21a8 360deg
+  );
+  animation: spin-cost-border 3.6s linear infinite;
+  box-shadow: 0 0 11px rgba(168, 85, 247, 0.45);
+}
+
+.cost-border-5,
+.cost-frame-5,
+.cost-spin-5 {
+  padding: 2.5px;
+  background: conic-gradient(
+    from var(--border-angle),
+    #92400e 0deg,
+    #f59e0b 210deg,
+    #fef08a 295deg,
+    #ffffff 325deg,
+    #92400e 360deg
+  );
+  animation: spin-cost-border 3s linear infinite;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.55);
+}
+
+.cost-border-prismatic,
+.cost-frame-prismatic,
+.cost-spin-prismatic {
+  padding: 2.5px;
+  background: conic-gradient(
+    from var(--border-angle),
+    #ffffff 0deg,
+    #67e8f9 90deg,
+    #f0abfc 180deg,
+    #fde68a 270deg,
+    #e0f2fe 325deg,
+    #ffffff 360deg
+  );
+  animation: spin-cost-border 2.8s linear infinite;
+  box-shadow: 0 0 14px rgba(240, 171, 252, 0.55),
+    0 0 22px rgba(103, 232, 249, 0.35);
+}
+
+/* Drop-shadows para wrappers externos sem clip-path (Hexágonos Hero & Roster) */
+.cost-glow-1 {
+  filter: drop-shadow(0 0 8px rgba(156, 163, 175, 0.35));
+}
+.cost-glow-2 {
+  filter: drop-shadow(0 0 10px rgba(34, 197, 94, 0.45));
+}
+.cost-glow-3 {
+  filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.5));
+}
+.cost-glow-4 {
+  filter: drop-shadow(0 0 12px rgba(168, 85, 247, 0.65));
+}
+.cost-glow-5 {
+  filter: drop-shadow(0 0 14px rgba(245, 158, 11, 0.7));
+}
+.cost-glow-prismatic {
+  filter: drop-shadow(0 0 12px rgba(240, 171, 252, 0.65))
+    drop-shadow(0 0 20px rgba(103, 232, 249, 0.4));
+}
+
+/* Medalhões de Augments por Raridade (Prata, Ouro, Prismático) */
+.aug-medallion-silver {
+  background: radial-gradient(circle at 30% 30%, #1f2532 0%, #0e1118 100%);
+  border: 1.5px solid #94a3b8;
+  box-shadow: 0 0 8px rgba(148, 163, 184, 0.25);
+}
+
+.aug-medallion-gold {
+  background: radial-gradient(circle at 30% 30%, #2e220c 0%, #120e08 100%);
+  border: 1.5px solid #f59e0b;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+}
+
+.aug-medallion-prismatic {
+  position: relative;
+  padding: 1.5px;
+  background: linear-gradient(135deg, #22d3ee 0%, #a855f7 50%, #ec4899 100%);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.45);
+}
+
+.aug-medallion-prismatic-inner {
+  background: radial-gradient(circle at 30% 30%, #231538 0%, #0f101c 100%);
+}
+
+/* Scrollbar discreta para tema Obsidian Violet */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0d1017;
+  background: #0a0a10;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #262f45;
+  background: #25273d;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3b4766;
+  background: #8b5cf6;
 }

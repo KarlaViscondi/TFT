@@ -1,3 +1,4 @@
+import { resolveItem } from "@/lib/cdragon/assets";
 import { getCDragonData } from "@/lib/cdragon/cache";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import type {
@@ -9,6 +10,7 @@ import type {
   ItemStatsRow,
   RiotMatchParticipant,
   TierRank,
+  TraitStatsRow,
   UnitStatsRow,
 } from "@/types/tft";
 
@@ -19,12 +21,28 @@ interface MatchRow {
   participants: RiotMatchParticipant[];
 }
 
+interface UnitBoardEntry {
+  placement: number;
+  items: string[]; // apenas itens completos (sem componentes básicos)
+}
+
 interface UnitAccumulator {
   games: number;
   placementSum: number;
   top4: number;
   wins: number;
-  itemCounts: Map<string, number>;
+  threeStar: number;
+  boards: UnitBoardEntry[];
+}
+
+interface TraitBreakpointAccumulator {
+  traitId: string;
+  numUnits: number;
+  styleCounts: Map<number, number>;
+  games: number;
+  placementSum: number;
+  top4: number;
+  wins: number;
 }
 
 interface ItemAccumulator {
@@ -35,23 +53,12 @@ interface ItemAccumulator {
   holders: Map<string, { games: number; placementSum: number }>;
 }
 
-interface CompUnitAccumulator {
-  games: number;
-  tierSum: number;
-  carryCount: number;
-  itemCounts: Map<string, number>;
-}
-
-interface CompAccumulator {
-  compKey: string;
-  traitIds: [string, string];
-  carryId: string;
-  games: number;
-  placementSum: number;
-  top4: number;
-  wins: number;
-  units: Map<string, CompUnitAccumulator>;
-  traitUnitSums: Map<string, { styleSum: number; numUnitsSum: number; count: number }>;
+interface CompCluster {
+  baseKey: string;
+  boards: RiotMatchParticipant[];
+  coreSet: Set<string>;
+  mainCarryId: string;
+  mainTraitId: string | null;
 }
 
 function slugifyKey(input: string): string {
@@ -65,19 +72,114 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function computeTier(
-  avp: number,
-  games: number,
-  totalBoardsInScope: number
-): TierRank {
-  // Relevância mínima para evitar que comps com 1-2 jogos aleatórios virem Tier S
-  const minRelevantGames = Math.max(3, Math.floor(totalBoardsInScope * 0.004));
-  const isLowSample = games < minRelevantGames;
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
 
-  if (!isLowSample && avp <= 4.15) return "S";
-  if (avp <= 4.45 && games >= Math.max(2, Math.floor(minRelevantGames * 0.6))) return "A";
-  if (avp <= 4.85) return "B";
-  return "C";
+function bayesianScore(placementSum: number, games: number, C = 3): number {
+  return (placementSum + 4.5 * C) / (games + C);
+}
+
+function filterCompletedItems(
+  itemNames: string[] | undefined,
+  cdragon: CDragonSetData
+): string[] {
+  if (!itemNames || itemNames.length === 0) return [];
+  return itemNames.filter((itemId) => {
+    if (!itemId) return false;
+    const info = resolveItem(itemId, cdragon.items);
+    if (info?.isComponent) return false;
+    return true;
+  });
+}
+
+/**
+ * Calcula o melhor trio BiS (Prioridade 1) ou top 3 individuais por AVP bayesiano (Prioridade 2),
+ * além de 3 a 4 itens substitutos.
+ */
+function computeBestTrioAndAlts(
+  boards: UnitBoardEntry[],
+  cdragon: CDragonSetData
+): { bestItems: string[]; altItems: string[] } {
+  const itemizedBoards = boards.filter((b) => b.items.length > 0);
+  const itemizedCount = itemizedBoards.length;
+  if (itemizedCount === 0) {
+    return { bestItems: [], altItems: [] };
+  }
+
+  const singleMap = new Map<string, { games: number; placementSum: number }>();
+  const trioMap = new Map<
+    string,
+    { items: string[]; games: number; placementSum: number }
+  >();
+
+  for (const b of itemizedBoards) {
+    const seenInBoard = new Set<string>();
+    for (const itemId of b.items) {
+      if (seenInBoard.has(itemId)) continue;
+      seenInBoard.add(itemId);
+      const prev = singleMap.get(itemId) ?? { games: 0, placementSum: 0 };
+      prev.games += 1;
+      prev.placementSum += b.placement;
+      singleMap.set(itemId, prev);
+    }
+
+    if (b.items.length >= 3) {
+      const trioSorted = [...b.items].slice(0, 3).sort();
+      const key = trioSorted.join("|");
+      const prevTrio = trioMap.get(key) ?? {
+        items: trioSorted,
+        games: 0,
+        placementSum: 0,
+      };
+      prevTrio.games += 1;
+      prevTrio.placementSum += b.placement;
+      trioMap.set(key, prevTrio);
+    }
+  }
+
+  const qualifyingTrios = [...trioMap.values()]
+    .filter((t) => {
+      if (itemizedCount >= 10) {
+        return t.games >= 3 || t.games / itemizedCount >= 0.1;
+      }
+      return t.games >= 2;
+    })
+    .sort(
+      (a, b) =>
+        bayesianScore(a.placementSum, a.games) -
+        bayesianScore(b.placementSum, b.games)
+    );
+
+  const rankedSingles = [...singleMap.entries()]
+    .filter(([, st]) => st.games / itemizedCount >= 0.15 || itemizedCount <= 4)
+    .sort(
+      (a, b) =>
+        bayesianScore(a[1].placementSum, a[1].games) -
+        bayesianScore(b[1].placementSum, b[1].games)
+    )
+    .map(([id]) => id);
+
+  let bestItems: string[] = [];
+
+  if (qualifyingTrios.length > 0) {
+    bestItems = qualifyingTrios[0].items;
+  } else {
+    const picked: string[] = [];
+    const seen = new Set<string>();
+    for (const id of rankedSingles) {
+      if (picked.length >= 3) break;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      picked.push(id);
+    }
+    bestItems = picked;
+  }
+
+  const bestSet = new Set(bestItems);
+  const altItems = rankedSingles.filter((id) => !bestSet.has(id)).slice(0, 4);
+
+  return { bestItems, altItems };
 }
 
 function identifyMainCarry(
@@ -87,17 +189,14 @@ function identifyMainCarry(
   const units = participant.units ?? [];
   if (units.length === 0) return null;
 
-  const withItems = units.filter((u) => (u.itemNames?.length ?? 0) >= 2);
-  const pool = withItems.length > 0 ? withItems : units;
+  const sorted = [...units].sort((a, b) => {
+    const itemsA = filterCompletedItems(a.itemNames, cdragon).length;
+    const itemsB = filterCompletedItems(b.itemNames, cdragon).length;
+    if (itemsB !== itemsA) return itemsB - itemsA;
 
-  const sorted = [...pool].sort((a, b) => {
     const costA = cdragon.champions[a.character_id]?.cost ?? a.rarity ?? 1;
     const costB = cdragon.champions[b.character_id]?.cost ?? b.rarity ?? 1;
     if (costB !== costA) return costB - costA;
-
-    const itemsA = a.itemNames?.length ?? 0;
-    const itemsB = b.itemNames?.length ?? 0;
-    if (itemsB !== itemsA) return itemsB - itemsA;
 
     return (b.tier ?? 1) - (a.tier ?? 1);
   });
@@ -105,9 +204,13 @@ function identifyMainCarry(
   return sorted[0]?.character_id ?? null;
 }
 
-function identifyTopTwoTraits(participant: RiotMatchParticipant): [string, string] | null {
-  const active = (participant.traits ?? []).filter((t) => t.style > 0 && t.num_units > 0);
-  if (active.length < 2) return null;
+function identifyMainTrait(
+  participant: RiotMatchParticipant
+): { name: string; style: number; num_units: number } | null {
+  const active = (participant.traits ?? []).filter(
+    (t) => t.style > 0 && t.num_units > 0
+  );
+  if (active.length === 0) return null;
 
   const sorted = [...active].sort((a, b) => {
     if (b.style !== a.style) return b.style - a.style;
@@ -115,21 +218,137 @@ function identifyTopTwoTraits(participant: RiotMatchParticipant): [string, strin
     return a.name.localeCompare(b.name);
   });
 
-  const first = sorted[0].name;
-  const second = sorted[1].name;
-  // Ordena alfabeticamente para comp_key estável quando duas traits empatam
-  return first <= second ? [first, second] : [second, first];
+  return sorted[0];
 }
 
-function assignHexPositions(units: CompCoreUnit[], cdragon: CDragonSetData): CompCoreUnit[] {
+/**
+ * Etapa A: Pré-agrupamento base pela trait principal + carry principal
+ * (ou pelas 3-4 peças de maior custo/itens para tabuleiros flex / Fast 9).
+ */
+function computeBaseClusterKey(
+  participant: RiotMatchParticipant,
+  cdragon: CDragonSetData
+): { baseKey: string; mainTraitId: string | null; mainCarryId: string | null } {
+  const mainCarryId = identifyMainCarry(participant, cdragon);
+  const mainTrait = identifyMainTrait(participant);
+
+  if (!mainCarryId) {
+    return { baseKey: "", mainTraitId: null, mainCarryId: null };
+  }
+
+  // Se houver uma trait principal relevante (tier >= 2 ou >= 3 unidades), usa Trait + Carry
+  if (mainTrait && (mainTrait.style >= 2 || mainTrait.num_units >= 3)) {
+    return {
+      baseKey: `${mainTrait.name}__${mainCarryId}`,
+      mainTraitId: mainTrait.name,
+      mainCarryId,
+    };
+  }
+
+  // Tabuleiro flex / Fast 9 / Lendários: agrupa pelas 3-4 peças de maior custo/itens
+  const flexUnits = [...(participant.units ?? [])]
+    .sort((a, b) => {
+      const costA = cdragon.champions[a.character_id]?.cost ?? a.rarity ?? 1;
+      const costB = cdragon.champions[b.character_id]?.cost ?? b.rarity ?? 1;
+      if (costB !== costA) return costB - costA;
+      return (
+        filterCompletedItems(b.itemNames, cdragon).length -
+        filterCompletedItems(a.itemNames, cdragon).length
+      );
+    })
+    .slice(0, 4)
+    .map((u) => u.character_id)
+    .sort();
+
+  return {
+    baseKey: `flex__${flexUnits.join("_")}`,
+    mainTraitId: mainTrait?.name ?? null,
+    mainCarryId,
+  };
+}
+
+/**
+ * Calcula o conjunto das 6-8 unidades principais do cluster (>= 30% de presença),
+ * além do carry e trait dominantes.
+ */
+function refreshClusterProfile(
+  cluster: CompCluster,
+  cdragon: CDragonSetData
+): void {
+  const total = cluster.boards.length;
+  const unitCounts = new Map<string, number>();
+  const carryCounts = new Map<string, number>();
+  const traitScores = new Map<string, number>();
+
+  for (const b of cluster.boards) {
+    const seen = new Set<string>();
+    for (const u of b.units ?? []) {
+      if (!u.character_id || seen.has(u.character_id)) continue;
+      seen.add(u.character_id);
+      unitCounts.set(u.character_id, (unitCounts.get(u.character_id) ?? 0) + 1);
+    }
+
+    const carry = identifyMainCarry(b, cdragon);
+    if (carry) carryCounts.set(carry, (carryCounts.get(carry) ?? 0) + 1);
+
+    const trait = identifyMainTrait(b);
+    if (trait) {
+      traitScores.set(
+        trait.name,
+        (traitScores.get(trait.name) ?? 0) + trait.style * 10 + trait.num_units
+      );
+    }
+  }
+
+  const coreUnits = [...unitCounts.entries()]
+    .filter(([, cnt]) => cnt / total >= 0.3)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([id]) => id);
+
+  cluster.coreSet = new Set(coreUnits);
+
+  const topCarry = [...carryCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (topCarry) cluster.mainCarryId = topCarry;
+
+  const topTrait = [...traitScores.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  cluster.mainTraitId = topTrait ?? null;
+}
+
+function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 && b.size === 0) return 0;
+  let intersection = 0;
+  for (const item of a) {
+    if (b.has(item)) intersection += 1;
+  }
+  const union = a.size + b.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+
+function countIntersection(a: Set<string>, b: Set<string>): number {
+  let count = 0;
+  for (const item of a) {
+    if (b.has(item)) count += 1;
+  }
+  return count;
+}
+
+function assignHexPositions(
+  units: CompCoreUnit[],
+  cdragon: CDragonSetData
+): CompCoreUnit[] {
   const frontCols = [1, 3, 5, 2, 4, 0, 6];
   const backCols = [0, 6, 1, 5, 2, 4, 3];
   let frontIdx = 0;
   let backIdx = 0;
 
   return units.map((u) => {
-    const cost = cdragon.champions[u.unit_id]?.cost ?? 1;
-    const isFrontline = !u.is_carry && cost <= 3;
+    if (u.is_flex) return u;
+    const champ = cdragon.champions[u.unit_id];
+    const range = champ?.stats?.range;
+    const cost = champ?.cost ?? 1;
+    const isFrontline =
+      typeof range === "number" ? range <= 2 : !u.is_carry && cost <= 3;
 
     if (isFrontline) {
       const col = frontCols[frontIdx % frontCols.length];
@@ -145,6 +364,58 @@ function assignHexPositions(units: CompCoreUnit[], cdragon: CDragonSetData): Com
   });
 }
 
+function assignPercentileTiers(
+  compsWithScore: Array<{
+    comp: CompStatsRow;
+    bayesianAvp: number;
+    metaScore: number;
+  }>
+): CompStatsRow[] {
+  const sorted = [...compsWithScore].sort(
+    (a, b) => b.metaScore - a.metaScore
+  );
+  const n = sorted.length;
+  if (n === 0) return [];
+
+  const gamesSorted = sorted
+    .map((c) => c.comp.games_played)
+    .sort((a, b) => a - b);
+  const medianGames = gamesSorted[Math.floor(n / 2)] ?? 1;
+
+  const sMax = Math.min(6, Math.max(2, Math.ceil(n * 0.15)));
+  const aCut = Math.ceil(n * 0.45);
+  const bCut = Math.ceil(n * 0.8);
+
+  let sCount = 0;
+
+  return sorted.map((entry, idx) => {
+    const { comp, bayesianAvp } = entry;
+    let tier: TierRank;
+
+    if (bayesianAvp > 4.65) {
+      tier = bayesianAvp <= 4.85 && idx < bCut ? "B" : "C";
+    } else if (
+      sCount < sMax &&
+      bayesianAvp <= 4.35 &&
+      comp.games_played >= medianGames
+    ) {
+      tier = "S";
+      sCount += 1;
+    } else if (idx < aCut && bayesianAvp <= 4.55) {
+      tier = "A";
+    } else if (idx < bCut) {
+      tier = "B";
+    } else {
+      tier = "C";
+    }
+
+    return {
+      ...comp,
+      tier,
+    };
+  });
+}
+
 function aggregateScope(
   boards: Array<{ participant: RiotMatchParticipant }>,
   platform: string,
@@ -153,20 +424,24 @@ function aggregateScope(
   comps: CompStatsRow[];
   units: UnitStatsRow[];
   items: ItemStatsRow[];
+  traits: TraitStatsRow[];
 } {
   const unitAccMap = new Map<string, UnitAccumulator>();
   const itemAccMap = new Map<string, ItemAccumulator>();
-  const compAccMap = new Map<string, CompAccumulator>();
+  const traitAccMap = new Map<string, TraitBreakpointAccumulator>();
+  const initialClusterMap = new Map<string, CompCluster>();
 
   for (const { participant } of boards) {
     const placement = participant.placement;
     const isTop4 = placement <= 4 ? 1 : 0;
     const isWin = placement === 1 ? 1 : 0;
 
-    // 1. Unit & Item stats
+    // 1. Unit & Item stats (filtrando componentes básicos soltos)
     for (const unit of participant.units ?? []) {
       const unitId = unit.character_id;
       if (!unitId) continue;
+
+      const completedItems = filterCompletedItems(unit.itemNames, cdragon);
 
       let uAcc = unitAccMap.get(unitId);
       if (!uAcc) {
@@ -175,7 +450,8 @@ function aggregateScope(
           placementSum: 0,
           top4: 0,
           wins: 0,
-          itemCounts: new Map(),
+          threeStar: 0,
+          boards: [],
         };
         unitAccMap.set(unitId, uAcc);
       }
@@ -183,11 +459,10 @@ function aggregateScope(
       uAcc.placementSum += placement;
       uAcc.top4 += isTop4;
       uAcc.wins += isWin;
+      if ((unit.tier ?? 1) >= 3) uAcc.threeStar += 1;
+      uAcc.boards.push({ placement, items: completedItems });
 
-      for (const itemId of unit.itemNames ?? []) {
-        if (!itemId) continue;
-        uAcc.itemCounts.set(itemId, (uAcc.itemCounts.get(itemId) ?? 0) + 1);
-
+      for (const itemId of completedItems) {
         let iAcc = itemAccMap.get(itemId);
         if (!iAcc) {
           iAcc = {
@@ -211,61 +486,98 @@ function aggregateScope(
       }
     }
 
-    // 2. Comp grouping: 2 traits com maior nível ativo + carry principal
-    const topTraits = identifyTopTwoTraits(participant);
-    const carryId = identifyMainCarry(participant, cdragon);
-    if (!topTraits || !carryId) continue;
-
-    const compKey = slugifyKey(`${topTraits[0]}_${topTraits[1]}_${carryId}`);
-    let cAcc = compAccMap.get(compKey);
-    if (!cAcc) {
-      cAcc = {
-        compKey,
-        traitIds: topTraits,
-        carryId,
-        games: 0,
-        placementSum: 0,
-        top4: 0,
-        wins: 0,
-        units: new Map(),
-        traitUnitSums: new Map(),
-      };
-      compAccMap.set(compKey, cAcc);
-    }
-
-    cAcc.games += 1;
-    cAcc.placementSum += placement;
-    cAcc.top4 += isTop4;
-    cAcc.wins += isWin;
-
-    for (const unit of participant.units ?? []) {
-      const uid = unit.character_id;
-      if (!uid) continue;
-      let cu = cAcc.units.get(uid);
-      if (!cu) {
-        cu = { games: 0, tierSum: 0, carryCount: 0, itemCounts: new Map() };
-        cAcc.units.set(uid, cu);
-      }
-      cu.games += 1;
-      cu.tierSum += unit.tier ?? 1;
-      if (uid === carryId) cu.carryCount += 1;
-      for (const item of unit.itemNames ?? []) {
-        if (!item) continue;
-        cu.itemCounts.set(item, (cu.itemCounts.get(item) ?? 0) + 1);
-      }
-    }
-
+    // 1.5. Trait + Breakpoint stats (agrupado por trait + breakpoint oficial do tier)
     for (const tr of participant.traits ?? []) {
-      if (tr.style <= 0) continue;
-      const prev = cAcc.traitUnitSums.get(tr.name) ?? {
-        styleSum: 0,
-        numUnitsSum: 0,
-        count: 0,
+      const activeTier = tr.tier_current ?? tr.style ?? 0;
+      if (activeTier <= 0 || tr.style <= 0 || tr.num_units <= 0) continue;
+
+      const traitEffects = cdragon.traits[tr.name]?.effects ?? [];
+      const matchedEffect =
+        traitEffects.find(
+          (e) => tr.num_units >= e.minUnits && tr.num_units <= e.maxUnits
+        ) ??
+        [...traitEffects]
+          .filter((e) => tr.num_units >= e.minUnits)
+          .sort((a, b) => b.minUnits - a.minUnits)[0];
+      const breakpointUnits = matchedEffect?.minUnits ?? tr.num_units;
+
+      const tKey = `${tr.name}__${tr.style}__${breakpointUnits}`;
+      let tAcc = traitAccMap.get(tKey);
+      if (!tAcc) {
+        tAcc = {
+          traitId: tr.name,
+          numUnits: breakpointUnits,
+          styleCounts: new Map(),
+          games: 0,
+          placementSum: 0,
+          top4: 0,
+          wins: 0,
+        };
+        traitAccMap.set(tKey, tAcc);
+      }
+      tAcc.games += 1;
+      tAcc.placementSum += placement;
+      tAcc.top4 += isTop4;
+      tAcc.wins += isWin;
+      tAcc.styleCounts.set(tr.style, (tAcc.styleCounts.get(tr.style) ?? 0) + 1);
+    }
+
+    // 2. Etapa A: Pré-agrupamento base
+    const { baseKey, mainTraitId, mainCarryId } = computeBaseClusterKey(
+      participant,
+      cdragon
+    );
+    if (!baseKey || !mainCarryId) continue;
+
+    let cluster = initialClusterMap.get(baseKey);
+    if (!cluster) {
+      cluster = {
+        baseKey,
+        boards: [],
+        coreSet: new Set(),
+        mainCarryId,
+        mainTraitId,
       };
-      prev.styleSum += tr.style;
-      prev.numUnitsSum += tr.num_units;
-      prev.count += 1;
-      cAcc.traitUnitSums.set(tr.name, prev);
+      initialClusterMap.set(baseKey, cluster);
+    }
+    cluster.boards.push(participant);
+  }
+
+  // Perfilar todos os clusters iniciais e ordenar do maior para o menor
+  const initialClusters = [...initialClusterMap.values()];
+  for (const cl of initialClusters) {
+    refreshClusterProfile(cl, cdragon);
+  }
+  initialClusters.sort((a, b) => b.boards.length - a.boards.length);
+
+  // Etapa B: Merge por Similaridade de Peças (Jaccard >= 55% OU >= 4 comuns com mesmo carry/trait)
+  const mergedClusters: CompCluster[] = [];
+  for (const candidate of initialClusters) {
+    let targetCluster: CompCluster | null = null;
+
+    for (const existing of mergedClusters) {
+      const jaccard = jaccardSimilarity(existing.coreSet, candidate.coreSet);
+      const commonCount = countIntersection(existing.coreSet, candidate.coreSet);
+      const sameCarry = existing.mainCarryId === candidate.mainCarryId;
+      const sameMainTrait =
+        existing.mainTraitId !== null &&
+        existing.mainTraitId === candidate.mainTraitId;
+
+      if (
+        jaccard >= 0.5 ||
+        commonCount >= 5 ||
+        (commonCount >= 4 && (sameCarry || sameMainTrait))
+      ) {
+        targetCluster = existing;
+        break;
+      }
+    }
+
+    if (targetCluster) {
+      targetCluster.boards.push(...candidate.boards);
+      refreshClusterProfile(targetCluster, cdragon);
+    } else {
+      mergedClusters.push(candidate);
     }
   }
 
@@ -274,11 +586,7 @@ function aggregateScope(
   // Build UnitStatsRow[]
   const units: UnitStatsRow[] = [];
   for (const [unitId, u] of unitAccMap.entries()) {
-    const bestItems = [...u.itemCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([id]) => id);
-
+    const { bestItems } = computeBestTrioAndAlts(u.boards, cdragon);
     units.push({
       unit_id: unitId,
       platform,
@@ -286,7 +594,36 @@ function aggregateScope(
       avg_placement: round2(u.placementSum / u.games),
       top4_rate: round2((u.top4 / u.games) * 100),
       win_rate: round2((u.wins / u.games) * 100),
+      three_star_rate: round2((u.threeStar / u.games) * 100),
       best_items: bestItems,
+      updated_at: nowIso,
+    });
+  }
+
+  // Build TraitStatsRow[] com corte mínimo de amostra
+  const traits: TraitStatsRow[] = [];
+  const scopeTotalBoards = Math.max(1, boards.length);
+  const minTraitGames =
+    scopeTotalBoards >= 500
+      ? Math.max(5, Math.floor(scopeTotalBoards * 0.0025))
+      : scopeTotalBoards >= 40
+      ? 3
+      : 1;
+  for (const t of traitAccMap.values()) {
+    if (t.games < minTraitGames) continue;
+    const dominantStyle =
+      [...t.styleCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1;
+
+    traits.push({
+      trait_id: t.traitId,
+      num_units: t.numUnits,
+      style: dominantStyle,
+      platform,
+      games_played: t.games,
+      pick_rate: round2((t.games / scopeTotalBoards) * 100),
+      avg_placement: round2(t.placementSum / t.games),
+      top4_rate: round2((t.top4 / t.games) * 100),
+      win_rate: round2((t.wins / t.games) * 100),
       updated_at: nowIso,
     });
   }
@@ -315,50 +652,204 @@ function aggregateScope(
     });
   }
 
-  // Build CompStatsRow[]
-  const minGamesForComp = boards.length >= 40 ? 2 : 1;
-  const comps: CompStatsRow[] = [];
+  // Filtro de ruído por corte mínimo de amostra
+  const totalBoards = boards.length;
+  const minSampleThreshold =
+    totalBoards >= 500
+      ? Math.max(6, Math.floor(totalBoards * 0.003))
+      : totalBoards >= 100
+      ? Math.max(3, Math.floor(totalBoards * 0.003))
+      : 2;
 
-  for (const c of compAccMap.values()) {
-    if (c.games < minGamesForComp) continue;
+  const validClusters = mergedClusters.filter(
+    (c) => c.boards.length >= minSampleThreshold
+  );
+  const clustersToBuild =
+    validClusters.length > 0 ? validClusters : mergedClusters.slice(0, 20);
 
-    const avp = round2(c.placementSum / c.games);
-    const top4Rate = round2((c.top4 / c.games) * 100);
-    const winRate = round2((c.wins / c.games) * 100);
-    const tier = computeTier(avp, c.games, boards.length);
+  const bayesianC = Math.min(12, Math.max(4, totalBoards * 0.005));
+  const usedCompKeys = new Set<string>();
+  const compsWithScores: Array<{
+    comp: CompStatsRow;
+    bayesianAvp: number;
+    metaScore: number;
+  }> = [];
 
-    const t1Name = cdragon.traits[c.traitIds[0]]?.name ?? c.traitIds[0];
-    const t2Name = cdragon.traits[c.traitIds[1]]?.name ?? c.traitIds[1];
-    const carryName = cdragon.champions[c.carryId]?.name ?? c.carryId;
+  for (const cl of clustersToBuild) {
+    const games = cl.boards.length;
+    let placementSum = 0;
+    let top4 = 0;
+    let wins = 0;
 
-    const rawUnits: CompCoreUnit[] = [...c.units.entries()]
-      .map(([unitId, cu]) => {
-        const sortedItems = [...cu.itemCounts.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .map(([id]) => id);
+    const unitMap = new Map<
+      string,
+      {
+        games: number;
+        tierSum: number;
+        carryCount: number;
+        completedItemsSum: number;
+        twoPlusItemsGames: number;
+        boards: UnitBoardEntry[];
+      }
+    >();
+    const traitMap = new Map<
+      string,
+      { styleSum: number; numUnitsSum: number; count: number }
+    >();
 
-        return {
-          unit_id: unitId,
-          frequency: round2((cu.games / c.games) * 100),
-          avg_tier: round2(cu.tierSum / cu.games),
-          is_carry: unitId === c.carryId || cu.carryCount > 0,
-          best_items: sortedItems.slice(0, 3),
-          alt_items: sortedItems.slice(3, 6),
+    for (const p of cl.boards) {
+      placementSum += p.placement;
+      if (p.placement <= 4) top4 += 1;
+      if (p.placement === 1) wins += 1;
+
+      // Usa Set por tabuleiro para não contar cópias duplicadas na frequência (> 100%)
+      const seenUnitsInBoard = new Set<string>();
+      for (const u of p.units ?? []) {
+        const uid = u.character_id;
+        if (!uid) continue;
+        const completedItems = filterCompletedItems(u.itemNames, cdragon);
+
+        let cu = unitMap.get(uid);
+        if (!cu) {
+          cu = {
+            games: 0,
+            tierSum: 0,
+            carryCount: 0,
+            completedItemsSum: 0,
+            twoPlusItemsGames: 0,
+            boards: [],
+          };
+          unitMap.set(uid, cu);
+        }
+        if (!seenUnitsInBoard.has(uid)) {
+          seenUnitsInBoard.add(uid);
+          cu.games += 1;
+          cu.tierSum += u.tier ?? 1;
+        }
+        if (uid === cl.mainCarryId) cu.carryCount += 1;
+        cu.completedItemsSum += completedItems.length;
+        if (completedItems.length >= 2) cu.twoPlusItemsGames += 1;
+        cu.boards.push({ placement: p.placement, items: completedItems });
+      }
+
+      for (const tr of p.traits ?? []) {
+        if (tr.style <= 0) continue;
+        const prev = traitMap.get(tr.name) ?? {
+          styleSum: 0,
+          numUnitsSum: 0,
+          count: 0,
         };
-      })
-      .filter((u) => u.frequency >= 35 || u.is_carry)
+        prev.styleSum += tr.style;
+        prev.numUnitsSum += tr.num_units;
+        prev.count += 1;
+        traitMap.set(tr.name, prev);
+      }
+    }
+
+    const avp = round2(placementSum / games);
+    const top4Rate = round2((top4 / games) * 100);
+    const winRate = round2((wins / games) * 100);
+    const bayesianAvp = bayesianScore(placementSum, games, bayesianC);
+    const metaScore = round3(
+      (5.0 - bayesianAvp) * 10 + Math.log10(games + 1) * 1.2
+    );
+
+    const allClusterUnits = [...unitMap.entries()].map(([unitId, cu]) => {
+      const frequency = round2(Math.min(100, (cu.games / games) * 100));
+      const avgItems = cu.completedItemsSum / cu.games;
+      const itemizedRate = cu.twoPlusItemsGames / cu.games;
+      const isCarry = unitId === cl.mainCarryId || cu.carryCount > 0;
+      const qualifiesHolder = avgItems >= 1.4 || itemizedRate >= 0.4;
+
+      return {
+        unitId,
+        cu,
+        frequency,
+        avgTier: round2(cu.tierSum / cu.games),
+        isCarry,
+        avgItems: round2(avgItems),
+        itemizedRate: round2(itemizedRate),
+        qualifiesHolder,
+        cost: cdragon.champions[unitId]?.cost ?? 1,
+      };
+    });
+
+    const candidateUnits = allClusterUnits
+      .filter((u) => u.frequency >= 30 || u.isCarry)
+      .sort((a, b) => b.frequency - a.frequency)
+      .slice(0, 8);
+
+    const coreIds = new Set(candidateUnits.map((u) => u.unitId));
+    const flexUnits: CompCoreUnit[] = allClusterUnits
+      .filter(
+        (u) => !coreIds.has(u.unitId) && u.frequency >= 10 && u.frequency <= 45
+      )
       .sort((a, b) => {
         if (b.frequency !== a.frequency) return b.frequency - a.frequency;
+        return b.cost - a.cost;
+      })
+      .slice(0, 3)
+      .map((u) => ({
+        unit_id: u.unitId,
+        frequency: u.frequency,
+        avg_tier: u.avgTier,
+        is_carry: false,
+        is_item_holder: false,
+        is_flex: true,
+        best_items: [],
+        alt_items: [],
+      }));
+
+    // Mantém lógica intacta: até 3 Item Holders por comp
+    const topHolderIds = new Set(
+      candidateUnits
+        .filter((u) => u.qualifiesHolder)
+        .sort((a, b) => {
+          if (b.avgItems !== a.avgItems) return b.avgItems - a.avgItems;
+          if (b.itemizedRate !== a.itemizedRate)
+            return b.itemizedRate - a.itemizedRate;
+          return b.cost - a.cost;
+        })
+        .slice(0, 3)
+        .map((u) => u.unitId)
+    );
+
+    const rawUnits: CompCoreUnit[] = candidateUnits
+      .map((u) => {
+        const isItemHolder = topHolderIds.has(u.unitId);
+        const { bestItems, altItems } = isItemHolder
+          ? computeBestTrioAndAlts(u.cu.boards, cdragon)
+          : { bestItems: [], altItems: [] };
+
+        return {
+          unit_id: u.unitId,
+          frequency: u.frequency,
+          avg_tier: u.avgTier,
+          is_carry: u.isCarry,
+          is_item_holder: isItemHolder,
+          avg_items: u.avgItems,
+          itemized_rate: u.itemizedRate,
+          best_items: bestItems,
+          alt_items: altItems,
+        };
+      })
+      .sort((a, b) => {
+        const holderDiff =
+          Number(Boolean(b.is_item_holder)) - Number(Boolean(a.is_item_holder));
+        if (holderDiff !== 0) return holderDiff;
         const costA = cdragon.champions[a.unit_id]?.cost ?? 1;
         const costB = cdragon.champions[b.unit_id]?.cost ?? 1;
-        return costB - costA;
-      })
-      .slice(0, 9);
+        if (costB !== costA) return costB - costA;
+        return b.frequency - a.frequency;
+      });
 
-    const coreUnits = assignHexPositions(rawUnits, cdragon);
+    const coreUnits = [
+      ...assignHexPositions(rawUnits, cdragon),
+      ...flexUnits,
+    ];
 
-    const coreTraits: CompCoreTrait[] = [...c.traitUnitSums.entries()]
-      .filter(([, stats]) => stats.count / c.games >= 0.45)
+    const coreTraits: CompCoreTrait[] = [...traitMap.entries()]
+      .filter(([, stats]) => stats.count / games >= 0.4)
       .map(([traitId, stats]) => ({
         trait_id: traitId,
         num_units: Math.max(1, Math.round(stats.numUnitsSum / stats.count)),
@@ -370,22 +861,44 @@ function aggregateScope(
       })
       .slice(0, 6);
 
-    comps.push({
-      comp_key: c.compKey,
-      name: `${t1Name} ${t2Name} ${carryName}`,
-      platform,
-      tier,
-      games_played: c.games,
-      avg_placement: avp,
-      top4_rate: top4Rate,
-      win_rate: winRate,
-      core_units: coreUnits,
-      core_traits: coreTraits,
-      updated_at: nowIso,
+    const mainTraitId = coreTraits[0]?.trait_id ?? cl.mainTraitId;
+    const traitName = mainTraitId
+      ? cdragon.traits[mainTraitId]?.name ?? mainTraitId
+      : "Flex";
+    const carryName =
+      cdragon.champions[cl.mainCarryId]?.name ?? cl.mainCarryId;
+
+    let compKey = slugifyKey(`${mainTraitId ?? "flex"}_${cl.mainCarryId}`);
+    if (usedCompKeys.has(compKey)) {
+      let suffix = 2;
+      while (usedCompKeys.has(`${compKey}-${suffix}`)) suffix += 1;
+      compKey = `${compKey}-${suffix}`;
+    }
+    usedCompKeys.add(compKey);
+
+    compsWithScores.push({
+      comp: {
+        comp_key: compKey,
+        name: `${traitName} ${carryName}`,
+        platform,
+        tier: "C",
+        meta_score: metaScore,
+        games_played: games,
+        avg_placement: avp,
+        top4_rate: top4Rate,
+        win_rate: winRate,
+        core_units: coreUnits,
+        core_traits: coreTraits,
+        updated_at: nowIso,
+      },
+      bayesianAvp,
+      metaScore,
     });
   }
 
-  return { comps, units, items };
+  const comps = assignPercentileTiers(compsWithScores);
+
+  return { comps, units, items, traits };
 }
 
 export interface AggregationResult {
@@ -395,29 +908,34 @@ export interface AggregationResult {
   compsCount: number;
   unitsCount: number;
   itemsCount: number;
+  traitsCount: number;
 }
 
-/**
- * Lê as partidas do Set mais recente na tabela `matches` e recalcula
- * `comp_stats`, `unit_stats` e `item_stats` por servidor e em `global`.
- */
 export async function runAggregation(): Promise<AggregationResult> {
   const supabase = getSupabaseAdmin();
   const cdragon = await getCDragonData();
   const targetSet = cdragon.setNumber;
 
-  const { data: matchRows, error } = await supabase
-    .from("matches")
-    .select("match_id, platform, tft_set_number, participants")
-    .eq("tft_set_number", targetSet)
-    .order("game_datetime", { ascending: false })
-    .limit(1500);
+  const rows: MatchRow[] = [];
+  const PAGE_SIZE = 1000;
+  const MAX_MATCHES = 5000;
 
-  if (error) {
-    throw new Error(`Erro ao ler partidas para agregação: ${error.message}`);
+  for (let offset = 0; offset < MAX_MATCHES; offset += PAGE_SIZE) {
+    const { data: matchRows, error } = await supabase
+      .from("matches")
+      .select("match_id, platform, tft_set_number, participants")
+      .eq("tft_set_number", targetSet)
+      .order("game_datetime", { ascending: false })
+      .range(offset, offset + PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(`Erro ao ler partidas para agregação: ${error.message}`);
+    }
+
+    const page = (matchRows ?? []) as MatchRow[];
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) break;
   }
-
-  const rows = (matchRows ?? []) as MatchRow[];
   if (rows.length === 0) {
     return {
       setNumber: targetSet,
@@ -426,6 +944,7 @@ export async function runAggregation(): Promise<AggregationResult> {
       compsCount: 0,
       unitsCount: 0,
       itemsCount: 0,
+      traitsCount: 0,
     };
   }
 
@@ -448,12 +967,14 @@ export async function runAggregation(): Promise<AggregationResult> {
   const allComps: CompStatsRow[] = [];
   const allUnits: UnitStatsRow[] = [];
   const allItems: ItemStatsRow[] = [];
+  const allTraits: TraitStatsRow[] = [];
   const platformsUpdated: string[] = ["global"];
 
   const globalAgg = aggregateScope(globalBoards, "global", cdragon);
   allComps.push(...globalAgg.comps);
   allUnits.push(...globalAgg.units);
   allItems.push(...globalAgg.items);
+  allTraits.push(...globalAgg.traits);
 
   for (const [platform, boards] of boardsByPlatform.entries()) {
     platformsUpdated.push(platform);
@@ -461,12 +982,13 @@ export async function runAggregation(): Promise<AggregationResult> {
     allComps.push(...platAgg.comps);
     allUnits.push(...platAgg.units);
     allItems.push(...platAgg.items);
+    allTraits.push(...platAgg.traits);
   }
 
-  // Limpa agregações antigas para evitar dados obsoletos de sets/comps anteriores
   await supabase.from("comp_stats").delete().neq("id", 0);
   await supabase.from("unit_stats").delete().neq("id", 0);
   await supabase.from("item_stats").delete().neq("id", 0);
+  await supabase.from("trait_stats").delete().neq("id", 0);
 
   const chunkUpsert = async <T extends object>(
     table: string,
@@ -488,6 +1010,7 @@ export async function runAggregation(): Promise<AggregationResult> {
   await chunkUpsert("comp_stats", allComps, "comp_key,platform");
   await chunkUpsert("unit_stats", allUnits, "unit_id,platform");
   await chunkUpsert("item_stats", allItems, "item_id,platform");
+  await chunkUpsert("trait_stats", allTraits, "trait_id,num_units,platform");
 
   return {
     setNumber: targetSet,
@@ -496,5 +1019,6 @@ export async function runAggregation(): Promise<AggregationResult> {
     compsCount: allComps.length,
     unitsCount: allUnits.length,
     itemsCount: allItems.length,
+    traitsCount: allTraits.length,
   };
 }

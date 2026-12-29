@@ -15,9 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TFTMeta — Tier List, Estatísticas & Tabuleiro Interativo",
+  title: "K-Tactics — Tier List, Estatísticas & Tabuleiro Interativo",
   description:
-    "Estatísticas em tempo real de Teamfight Tactics com dados da Riot API e CommunityDragon.",
+    "K-Tactics: Tier list de Teamfight Tactics, estatísticas reais da Riot API e tabuleiro hexagonal interativo.",
 };
 
 export default function RootLayout({
@@ -30,7 +30,7 @@ export default function RootLayout({
       lang="pt-BR"
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#090B10] text-slate-50">
+      <body className="min-h-full flex flex-col bg-[#0A0A10] text-[#F4F4F8]">
         <CDragonProvider>
           <Navbar />
           <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">

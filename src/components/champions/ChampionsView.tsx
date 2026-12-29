@@ -3,21 +3,36 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { useCDragon } from "@/components/providers/CDragonProvider";
-import { getCostBorderClass } from "@/lib/cdragon/assets";
-import { PLATFORMS } from "@/lib/riot/regions";
+import {
+  getAvpTextClass,
+  getCostFrameClass,
+  normalizeText,
+} from "@/lib/cdragon/assets";
 import type { UnitStatsRow } from "@/types/tft";
+import { ChampionTooltip } from "@/components/ui/ChampionTooltip";
 import { ItemIconWithTooltip } from "@/components/ui/ItemTooltip";
 
+const COST_PILLS: Array<{ value: number | "ALL"; label: string }> = [
+  { value: "ALL", label: "Todos" },
+  { value: 1, label: "1" },
+  { value: 2, label: "2" },
+  { value: 3, label: "3" },
+  { value: 4, label: "4" },
+  { value: 5, label: "5" },
+  { value: 6, label: "6/7" },
+];
+
 export function ChampionsView() {
-  const { data: cdragon } = useCDragon();
+  const { data: cdragon, selectedPlatform } = useCDragon();
   const [units, setUnits] = useState<UnitStatsRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [platform, setPlatform] = useState("global");
   const [costFilter, setCostFilter] = useState<number | "ALL">("ALL");
   const [traitFilter, setTraitFilter] = useState("ALL");
-  const [sort, setSort] = useState<"avp" | "top4" | "win" | "games">("avp");
+  const [sort, setSort] = useState<
+    "avp" | "top4" | "win" | "games" | "three_star"
+  >("avp");
   const [search, setSearch] = useState("");
 
   useEffect(() => {
@@ -26,7 +41,10 @@ export function ChampionsView() {
       try {
         setLoading(true);
         setError(null);
-        const params = new URLSearchParams({ platform, sort });
+        const params = new URLSearchParams({
+          platform: selectedPlatform,
+          sort,
+        });
         const res = await fetch(`/api/champions?${params.toString()}`);
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
@@ -45,7 +63,7 @@ export function ChampionsView() {
     return () => {
       cancelled = true;
     };
-  }, [platform, sort]);
+  }, [selectedPlatform, sort]);
 
   const availableTraits = useMemo(() => {
     if (!cdragon) return [];
@@ -57,19 +75,25 @@ export function ChampionsView() {
   }, [cdragon]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalizeText(search.trim());
     return units.filter((u) => {
       const champ = cdragon?.champions[u.unit_id];
       const cost = champ?.cost ?? 1;
       const name = champ?.name ?? u.unit_id;
       const traits = champ?.traits ?? [];
 
-      if (costFilter !== "ALL" && cost !== costFilter) return false;
+      if (costFilter !== "ALL") {
+        if (costFilter === 6) {
+          if (cost < 6) return false;
+        } else if (cost !== costFilter) {
+          return false;
+        }
+      }
       if (traitFilter !== "ALL" && !traits.includes(traitFilter)) return false;
       if (
         q &&
-        !name.toLowerCase().includes(q) &&
-        !u.unit_id.toLowerCase().includes(q)
+        !normalizeText(name).includes(q) &&
+        !normalizeText(u.unit_id).includes(q)
       ) {
         return false;
       }
@@ -79,151 +103,175 @@ export function ChampionsView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#111520] p-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar campeão..."
-            className="w-full rounded-lg border border-slate-700 bg-[#090B10] py-2 pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
-          />
-        </div>
+      <div>
+        <h1 className="text-2xl font-extrabold tracking-tight text-[#F4F4F8]">
+          Estatísticas de Unidades
+        </h1>
+        <p className="mt-1 text-sm text-[#9CA3AF]">
+          Desempenho individual por custo, trait, taxa de 3★ e top 3 itens BiS em{" "}
+          <span className="font-semibold uppercase text-[#C4B5FD]">
+            {selectedPlatform}
+          </span>
+          .
+        </p>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={platform}
-            onChange={(e) => setPlatform(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-[#090B10] px-3 py-2 text-sm text-slate-200 focus:border-amber-400 focus:outline-none"
-          >
-            <option value="global">Global (Todas)</option>
-            {PLATFORMS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+      <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-[#131420] p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar campeão..."
+              className="w-full rounded-lg border border-white/[0.08] bg-[#0A0A10] py-2 pl-9 pr-3 text-sm text-[#F4F4F8] placeholder:text-[#6B7280] focus:border-[#8B5CF6] focus:outline-none"
+            />
+          </div>
 
-          <select
-            value={costFilter}
-            onChange={(e) =>
-              setCostFilter(
-                e.target.value === "ALL" ? "ALL" : Number(e.target.value)
-              )
-            }
-            className="rounded-lg border border-slate-700 bg-[#090B10] px-3 py-2 text-sm text-slate-200 focus:border-amber-400 focus:outline-none"
-          >
-            <option value="ALL">Todos os Custos</option>
-            {[1, 2, 3, 4, 5].map((c) => (
-              <option key={c} value={c}>
-                Custo {c}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Pílulas rápidas de Custo */}
+            <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#0A0A10] p-0.5">
+              {COST_PILLS.map((pill) => (
+                <button
+                  key={String(pill.value)}
+                  type="button"
+                  onClick={() => setCostFilter(pill.value)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors ${
+                    costFilter === pill.value
+                      ? "bg-[#8B5CF6] text-white"
+                      : "text-[#9CA3AF] hover:text-[#F4F4F8]"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
 
-          <select
-            value={traitFilter}
-            onChange={(e) => setTraitFilter(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-[#090B10] px-3 py-2 text-sm text-slate-200 focus:border-amber-400 focus:outline-none"
-          >
-            <option value="ALL">Todas as Traits</option>
-            {availableTraits.map((tr) => (
-              <option key={tr} value={tr}>
-                {tr}
-              </option>
-            ))}
-          </select>
+            <select
+              value={traitFilter}
+              onChange={(e) => setTraitFilter(e.target.value)}
+              className="rounded-lg border border-white/[0.08] bg-[#0A0A10] px-3 py-2 text-sm text-[#F4F4F8] focus:border-[#8B5CF6] focus:outline-none"
+            >
+              <option value="ALL">Todas as Traits</option>
+              {availableTraits.map((tr) => (
+                <option key={tr} value={tr}>
+                  {tr}
+                </option>
+              ))}
+            </select>
 
-          <select
-            value={sort}
-            onChange={(e) =>
-              setSort(e.target.value as "avp" | "top4" | "win" | "games")
-            }
-            className="rounded-lg border border-slate-700 bg-[#090B10] px-3 py-2 text-sm text-slate-200 focus:border-amber-400 focus:outline-none"
-          >
-            <option value="avp">Menor AVP</option>
-            <option value="top4">Maior Top 4%</option>
-            <option value="win">Maior Win%</option>
-            <option value="games">Mais Jogado</option>
-          </select>
+            <select
+              value={sort}
+              onChange={(e) =>
+                setSort(
+                  e.target.value as
+                    | "avp"
+                    | "top4"
+                    | "win"
+                    | "games"
+                    | "three_star"
+                )
+              }
+              className="rounded-lg border border-white/[0.08] bg-[#0A0A10] px-3 py-2 text-sm text-[#F4F4F8] focus:border-[#8B5CF6] focus:outline-none"
+            >
+              <option value="avp">Ordenar: Menor AVP</option>
+              <option value="top4">Ordenar: Maior Top 4%</option>
+              <option value="win">Ordenar: Maior Win%</option>
+              <option value="games">Ordenar: Mais Jogado</option>
+              <option value="three_star">Ordenar: Taxa de 3★</option>
+            </select>
+          </div>
         </div>
       </div>
 
       {loading ? (
-        <div className="h-64 animate-pulse rounded-xl border border-slate-800 bg-[#111520]" />
+        <div className="h-64 animate-pulse rounded-xl border border-white/[0.08] bg-[#131420]" />
       ) : error ? (
         <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-6 text-center text-sm text-rose-200">
           {error}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-xl border border-slate-800 bg-[#111520] p-10 text-center text-sm text-slate-400">
+        <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-10 text-center text-sm text-[#9CA3AF]">
           Nenhum campeão encontrado para os filtros selecionados.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#111520]">
+        <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-[#131420]">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 bg-[#0D1018] text-xs uppercase text-slate-400">
+            <thead className="border-b border-white/[0.08] bg-[#0D0E17] text-xs uppercase text-[#9CA3AF]">
               <tr>
-                <th className="px-4 py-3">Campeão</th>
+                <th className="px-4 py-3">Unidade</th>
                 <th className="px-4 py-3">Custo</th>
                 <th className="px-4 py-3">AVP</th>
                 <th className="px-4 py-3">Top 4%</th>
                 <th className="px-4 py-3">Win%</th>
+                <th className="px-4 py-3">Taxa 3★</th>
                 <th className="px-4 py-3">Jogos</th>
                 <th className="px-4 py-3">Top 3 Itens</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-white/[0.06]">
               {filtered.map((u) => {
                 const champ = cdragon?.champions[u.unit_id];
                 const cost = champ?.cost ?? 1;
-                const borderClass = getCostBorderClass(cost);
+                const frameClass = getCostFrameClass(cost);
                 return (
                   <tr
                     key={`${u.unit_id}-${u.platform}`}
-                    className="hover:bg-slate-800/40 transition-colors"
+                    className="hover:bg-[#191B2B] transition-colors"
                   >
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <div
-                          className={`h-10 w-10 overflow-hidden rounded-lg border-2 ${borderClass} bg-slate-900`}
+                        <ChampionTooltip
+                          unitId={u.unit_id}
+                          fallbackItems={u.best_items}
                         >
-                          {champ?.icon ? (
-                            <img
-                              src={champ.icon}
-                              alt={champ.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <span className="flex h-full w-full items-center justify-center text-xs text-slate-400">
-                              ?
-                            </span>
-                          )}
-                        </div>
+                          <div className={`h-10 w-10 rounded-lg ${frameClass}`}>
+                            <div className="relative z-10 h-full w-full overflow-hidden rounded-[6px] bg-[#0A0A10]">
+                              {champ?.icon ? (
+                                <img
+                                  src={champ.icon}
+                                  alt={champ.name}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <span className="flex h-full w-full items-center justify-center text-xs text-[#9CA3AF]">
+                                  ?
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </ChampionTooltip>
                         <div>
-                          <p className="font-semibold text-slate-100">
+                          <p className="font-semibold text-[#F4F4F8]">
                             {champ?.name ?? u.unit_id}
                           </p>
-                          <p className="text-xs text-slate-400">
+                          <p className="text-xs text-[#9CA3AF]">
                             {champ?.traits.join(" • ") || "—"}
                           </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-medium text-slate-300">
+                    <td className="px-4 py-3 font-medium text-[#9CA3AF]">
                       {cost}
                     </td>
-                    <td className="px-4 py-3 font-bold text-emerald-400">
+                    <td
+                      className={`px-4 py-3 font-extrabold ${getAvpTextClass(
+                        Number(u.avg_placement)
+                      )}`}
+                    >
                       {Number(u.avg_placement).toFixed(2)}
                     </td>
-                    <td className="px-4 py-3 text-slate-200">
+                    <td className="px-4 py-3 text-[#F4F4F8]">
                       {Number(u.top4_rate).toFixed(1)}%
                     </td>
-                    <td className="px-4 py-3 font-semibold text-amber-300">
+                    <td className="px-4 py-3 font-semibold text-[#C4B5FD]">
                       {Number(u.win_rate).toFixed(1)}%
                     </td>
-                    <td className="px-4 py-3 text-slate-300">
+                    <td className="px-4 py-3 font-semibold text-amber-300">
+                      {Number(u.three_star_rate ?? 0).toFixed(1)}%
+                    </td>
+                    <td className="px-4 py-3 text-[#9CA3AF]">
                       {u.games_played}
                     </td>
                     <td className="px-4 py-3">

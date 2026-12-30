@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "collect": "tsx scripts/collect.ts"
+    "collect": "tsx scripts/collect.ts",
+    "test:aggregator": "tsx scripts/test-aggregator.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

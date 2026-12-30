@@ -75,6 +75,11 @@ export interface CDragonChampion {
     mana?: number;
     initialMana?: number;
     range?: number;
+    hp?: number;
+    damage?: number;
+    attackSpeed?: number;
+    armor?: number;
+    magicResist?: number;
   };
   ability?: {
     name: string;
@@ -107,6 +112,7 @@ export interface CDragonItem {
   unique: boolean;
   isComponent: boolean;
   isCraftable: boolean;
+  associatedTraits?: string[];
 }
 
 export type AugmentTier = "silver" | "gold" | "prismatic";
@@ -168,11 +174,21 @@ export interface CompCoreTrait {
   style: number;
 }
 
+export interface LateGameUpgrade {
+  character_id: string;
+  games: number;
+  avg_placement: number;
+  top4_rate: number;
+  win_rate: number;
+  delta: number;
+}
+
 export interface CompStatsRow {
   id?: number;
   comp_key: string;
   name: string;
   platform: string;
+  patch?: string;
   tier: TierRank;
   meta_score?: number;
   games_played: number;
@@ -181,6 +197,7 @@ export interface CompStatsRow {
   win_rate: number;
   core_units: CompCoreUnit[];
   core_traits: CompCoreTrait[];
+  late_game_upgrades?: LateGameUpgrade[];
   updated_at?: string;
 }
 
@@ -188,6 +205,7 @@ export interface UnitStatsRow {
   id?: number;
   unit_id: string;
   platform: string;
+  patch?: string;
   games_played: number;
   avg_placement: number;
   top4_rate: number;
@@ -203,6 +221,7 @@ export interface TraitStatsRow {
   num_units: number;
   style: number;
   platform: string;
+  patch?: string;
   games_played: number;
   pick_rate: number;
   avg_placement: number;
@@ -221,6 +240,7 @@ export interface ItemStatsRow {
   id?: number;
   item_id: string;
   platform: string;
+  patch?: string;
   games_played: number;
   avg_placement: number;
   top4_rate: number;

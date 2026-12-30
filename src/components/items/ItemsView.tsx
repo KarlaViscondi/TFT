@@ -35,7 +35,7 @@ function classifyItemType(itemId: string, info?: CDragonItem): ItemTypeFilter {
 }
 
 export function ItemsView() {
-  const { data: cdragon, selectedPlatform } = useCDragon();
+  const { data: cdragon, selectedPlatform, selectedPatch } = useCDragon();
   const [items, setItems] = useState<ItemStatsRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +52,7 @@ export function ItemsView() {
         setError(null);
         const params = new URLSearchParams({
           platform: selectedPlatform,
+          patch: selectedPatch,
           sort,
         });
         const res = await fetch(`/api/items?${params.toString()}`);
@@ -72,7 +73,7 @@ export function ItemsView() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPlatform, sort]);
+  }, [selectedPlatform, selectedPatch, sort]);
 
   const filtered = useMemo(() => {
     const q = normalizeText(search.trim());

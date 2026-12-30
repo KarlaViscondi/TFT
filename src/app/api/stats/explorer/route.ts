@@ -23,6 +23,7 @@ export interface ExplorerTraitFilter {
 
 interface ExplorerBody {
   region?: string;
+  patch?: string;
   filters?: {
     units?: ExplorerUnitFilter[];
     items?: ExplorerItemFilter[];
@@ -96,14 +97,15 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as ExplorerBody;
     const region = (body.region ?? "global").toLowerCase();
+    const patch = body.patch || "all";
     const filters = body.filters ?? {};
     const unitFilters = filters.units ?? [];
     const itemFilters = filters.items ?? [];
     const traitFilters = filters.traits ?? [];
     const minLevel = Number(filters.minLevel ?? 0);
 
-    const [{ rows }, cdragon] = await Promise.all([
-      loadMatchesForRegion(region),
+    const [{ rows, availablePatches }, cdragon] = await Promise.all([
+      loadMatchesForRegion(region, patch),
       getCDragonData(),
     ]);
 
@@ -131,6 +133,7 @@ export async function POST(request: Request) {
         topUnits: [],
         topItems: [],
         topTraits: [],
+        availablePatches,
       });
     }
 
@@ -255,6 +258,7 @@ export async function POST(request: Request) {
       topUnits,
       topItems,
       topTraits,
+      availablePatches,
     });
   } catch (err) {
     const message =

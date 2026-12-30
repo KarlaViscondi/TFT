@@ -40,6 +40,11 @@ interface RawCDragonChampion {
     mana?: number;
     initialMana?: number;
     range?: number;
+    hp?: number;
+    damage?: number;
+    attackSpeed?: number;
+    armor?: number;
+    magicResist?: number;
   };
   ability?: {
     name?: string;
@@ -212,6 +217,11 @@ function parseLeanCDragonData(raw: RawCDragonRoot): CDragonSetData {
         mana: champ.stats?.mana,
         initialMana: champ.stats?.initialMana,
         range: champ.stats?.range,
+        hp: champ.stats?.hp,
+        damage: champ.stats?.damage,
+        attackSpeed: champ.stats?.attackSpeed,
+        armor: champ.stats?.armor,
+        magicResist: champ.stats?.magicResist,
       },
       ability: {
         name: champ.ability?.name ?? "",
@@ -281,6 +291,7 @@ function parseLeanCDragonData(raw: RawCDragonRoot): CDragonSetData {
       unique: Boolean(item.unique),
       isComponent,
       isCraftable,
+      associatedTraits: item.associatedTraits ?? [],
     };
 
     items[item.apiName] = parsed;

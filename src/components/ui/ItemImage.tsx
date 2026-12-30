@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { Shield } from "lucide-react";
 
 interface ItemImageProps {
   itemId: string;
@@ -17,22 +18,34 @@ export function ItemImage({
   size,
   className = "",
 }: ItemImageProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = !src || failedSrc === src;
 
-  if (!src || failed) {
-    const label = alt.replace(/[^A-Za-zÀ-ÿ0-9]/g, "").slice(0, 2).toUpperCase() || "?";
+  if (failed) {
+    const isEmblem = /emblem|crest|crown/i.test(itemId) || /emblema/i.test(alt);
+    const label =
+      alt
+        .replace(/[^A-Za-zÀ-ÿ0-9]/g, "")
+        .slice(0, 2)
+        .toUpperCase() || "?";
     return (
       <span
         style={{ width: size, height: size }}
-        className={`inline-flex shrink-0 items-center justify-center rounded border border-white/[0.12] bg-[#191B2B] text-[9px] font-bold text-[#9CA3AF] ${className}`}
+        title={alt}
+        className={`inline-flex shrink-0 items-center justify-center rounded border border-[#8B5CF6]/35 bg-[#191B2B] text-[9px] font-bold text-[#C4B5FD] ${className}`}
       >
-        {label}
+        {isEmblem ? (
+          <Shield className="h-3/5 w-3/5 text-[#A78BFA]" />
+        ) : (
+          label
+        )}
       </span>
     );
   }
 
   return (
     <img
+      key={src}
       src={src}
       alt={alt}
       width={size}
@@ -40,7 +53,7 @@ export function ItemImage({
       style={{ width: size, height: size }}
       onError={() => {
         console.warn("Ícone quebrado:", itemId, src);
-        setFailed(true);
+        setFailedSrc(src);
       }}
       className={`shrink-0 rounded border border-white/[0.14] bg-[#0A0A10] object-cover ${className}`}
     />

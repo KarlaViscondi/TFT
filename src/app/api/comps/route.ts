@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
+import { isValidPlatform } from "@/lib/riot/regions";
 import { getSupabaseClient } from "@/lib/supabase/client";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { getAvailablePatchesForPlatform } from "@/lib/stats/patchServer";
 import type { CompStatsRow, TierRank } from "@/types/tft";
 
 const TIER_ORDER: Record<TierRank, number> = {
@@ -12,7 +15,12 @@ const TIER_ORDER: Record<TierRank, number> = {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const platform = (searchParams.get("platform") ?? "global").toLowerCase();
+    const rawPlatform = (searchParams.get("platform") ?? "global").toLowerCase();
+    const platform =
+      rawPlatform === "global" || isValidPlatform(rawPlatform)
+        ? rawPlatform
+        : "global";
+    const patch = searchParams.get("patch") || "all";
     const tier = searchParams.get("tier");
     const sort = searchParams.get("sort") ?? "meta";
 
@@ -20,7 +28,8 @@ export async function GET(request: Request) {
     let query = supabase
       .from("comp_stats")
       .select("*")
-      .eq("platform", platform);
+      .eq("platform", platform)
+      .eq("patch", patch);
 
     if (tier && ["S", "A", "B", "C"].includes(tier)) {
       query = query.eq("tier", tier);
@@ -45,7 +54,41 @@ export async function GET(request: Request) {
         break;
     }
 
-    const { data, error } = await query.limit(120);
+    const admin = getSupabaseAdmin();
+    let matchCountQuery = admin
+      .from("matches")
+      .select("match_id", { count: "exact", head: true });
+    let lastMatchQuery = admin
+      .from("matches")
+      .select("created_at")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    let lastLogQuery = supabase
+      .from("sync_logs")
+      .select("created_at")
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    if (platform !== "global") {
+      matchCountQuery = matchCountQuery.eq("platform", platform);
+      lastMatchQuery = lastMatchQuery.eq("platform", platform);
+      lastLogQuery = lastLogQuery.eq("platform", platform);
+    }
+
+    const [
+      { data, error },
+      { count: totalMatches },
+      { data: lastLog },
+      { data: lastMatch },
+      availablePatches,
+    ] = await Promise.all([
+      query.limit(120),
+      matchCountQuery,
+      lastLogQuery,
+      lastMatchQuery,
+      getAvailablePatchesForPlatform(platform),
+    ]);
+
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
@@ -62,7 +105,20 @@ export async function GET(request: Request) {
       });
     }
 
-    return NextResponse.json({ comps });
+    const lastUpdated =
+      (lastLog?.[0] as { created_at?: string } | undefined)?.created_at ??
+      (lastMatch?.[0] as { created_at?: string } | undefined)?.created_at ??
+      comps[0]?.updated_at ??
+      null;
+
+    return NextResponse.json({
+      comps,
+      availablePatches,
+      meta: {
+        totalMatches: totalMatches ?? 0,
+        lastUpdated,
+      },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro ao buscar comps.";
     return NextResponse.json({ error: message }, { status: 500 });

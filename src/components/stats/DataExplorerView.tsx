@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, RotateCcw, Search, X } from "lucide-react";
+import { Loader2, Plus, RotateCcw, Search, X } from "lucide-react";
 import { useCDragon } from "@/components/providers/CDragonProvider";
 import {
   getAvpTextClass,
@@ -58,7 +58,7 @@ interface ExplorerResponse {
 }
 
 export function DataExplorerView() {
-  const { data: cdragon, selectedPlatform } = useCDragon();
+  const { data: cdragon, selectedPlatform, selectedPatch } = useCDragon();
 
   const [unitFilters, setUnitFilters] = useState<UnitFilter[]>([]);
   const [itemFilters, setItemFilters] = useState<ItemFilter[]>([]);
@@ -87,6 +87,7 @@ export function DataExplorerView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           region: selectedPlatform,
+          patch: selectedPatch,
           filters: {
             units: unitFilters,
             items: itemFilters,
@@ -102,7 +103,7 @@ export function DataExplorerView() {
     } finally {
       setLoading(false);
     }
-  }, [selectedPlatform, unitFilters, itemFilters, traitFilters, minLevel]);
+  }, [selectedPlatform, selectedPatch, unitFilters, itemFilters, traitFilters, minLevel]);
 
   useEffect(() => {
     void runQuery();
@@ -577,101 +578,118 @@ export function DataExplorerView() {
         )}
       </div>
 
-      {/* Bloco de Resultado: 4 KPIs + Distribuição 1º ao 8º */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:col-span-6">
-          <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
-            <p className="text-[11px] font-semibold uppercase text-[#9CA3AF]">
-              Jogos
-            </p>
-            <p className="mt-1 text-2xl font-extrabold text-[#F4F4F8]">
-              {loading ? "—" : result?.summary.games ?? 0}
-            </p>
+      {/* Bloco de Resultado: Loading Skeleton ou KPIs + Distribuição 1º ao 8º */}
+      {loading ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2.5 rounded-xl border border-[#8B5CF6]/35 bg-[#131420] px-4 py-3 text-xs font-semibold text-[#C4B5FD]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#A78BFA]" />
+            <span>Buscando partidas e calculando estatísticas...</span>
           </div>
-          <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
-            <p className="text-[11px] font-semibold uppercase text-[#9CA3AF]">
-              AVP
-            </p>
-            <p
-              className={`mt-1 text-2xl font-extrabold ${
-                result && result.summary.games > 0
-                  ? getAvpTextClass(result.summary.avgPlacement)
-                  : "text-[#F4F4F8]"
-              }`}
-            >
-              {loading
-                ? "—"
-                : result?.summary.games
-                ? result.summary.avgPlacement.toFixed(2)
-                : "—"}
-            </p>
-          </div>
-          <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
-            <p className="text-[11px] font-semibold uppercase text-[#9CA3AF]">
-              Top 4%
-            </p>
-            <p className="mt-1 text-2xl font-extrabold text-[#F4F4F8]">
-              {loading
-                ? "—"
-                : result?.summary.games
-                ? `${result.summary.top4Rate.toFixed(1)}%`
-                : "—"}
-            </p>
-          </div>
-          <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
-            <p className="text-[11px] font-semibold uppercase text-[#9CA3AF]">
-              Win%
-            </p>
-            <p className="mt-1 text-2xl font-extrabold text-[#C4B5FD]">
-              {loading
-                ? "—"
-                : result?.summary.games
-                ? `${result.summary.winRate.toFixed(1)}%`
-                : "—"}
-            </p>
-          </div>
-        </div>
 
-        {/* Gráfico de Distribuição 1º ao 8º */}
-        <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4 lg:col-span-6">
-          <p className="mb-3 text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">
-            Distribuição de Colocações (1º ao 8º)
-          </p>
-          <div className="flex h-24 items-end gap-2">
-            {(result?.summary.placementDistribution ?? Array(8).fill(0)).map(
-              (count, idx) => {
-                const pct = Math.round((count / maxDist) * 100);
-                const isTop4 = idx < 4;
-                return (
-                  <div
-                    key={idx}
-                    className="flex flex-1 flex-col items-center gap-1"
-                  >
-                    <span className="text-[10px] font-semibold text-[#9CA3AF]">
-                      {count}
-                    </span>
-                    <div className="flex h-14 w-full items-end rounded bg-[#0A0A10] p-0.5">
-                      <div
-                        style={{ height: `${Math.max(4, pct)}%` }}
-                        className={`w-full rounded-sm transition-all ${
-                          idx === 0
-                            ? "bg-gradient-to-t from-[#8B5CF6] to-emerald-400"
-                            : isTop4
-                            ? "bg-gradient-to-t from-[#7C3AED] to-[#A78BFA]"
-                            : "bg-slate-600/70"
-                        }`}
-                      />
-                    </div>
-                    <span className="text-[10px] font-bold text-[#9CA3AF]">
-                      {idx + 1}º
-                    </span>
-                  </div>
-                );
-              }
-            )}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:col-span-6">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="h-24 animate-pulse rounded-xl border border-white/[0.08] bg-[#1A1B2E]"
+                />
+              ))}
+            </div>
+            <div className="h-24 animate-pulse rounded-xl border border-white/[0.08] bg-[#1A1B2E] lg:col-span-6" />
           </div>
+
+          <div className="h-64 animate-pulse rounded-xl border border-white/[0.08] bg-[#1A1B2E]" />
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:col-span-6">
+              <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
+                <p className="text-[11px] font-semibold uppercase text-[#9CA3AF]">
+                  Jogos
+                </p>
+                <p className="mt-1 text-2xl font-extrabold text-[#F4F4F8]">
+                  {result?.summary.games ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
+                <p className="text-[11px] font-semibold uppercase text-[#9CA3AF]">
+                  AVP
+                </p>
+                <p
+                  className={`mt-1 text-2xl font-extrabold ${
+                    result && result.summary.games > 0
+                      ? getAvpTextClass(result.summary.avgPlacement)
+                      : "text-[#F4F4F8]"
+                  }`}
+                >
+                  {result?.summary.games
+                    ? result.summary.avgPlacement.toFixed(2)
+                    : "—"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
+                <p className="text-[11px] font-semibold uppercase text-[#9CA3AF]">
+                  Top 4%
+                </p>
+                <p className="mt-1 text-2xl font-extrabold text-[#F4F4F8]">
+                  {result?.summary.games
+                    ? `${result.summary.top4Rate.toFixed(1)}%`
+                    : "—"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
+                <p className="text-[11px] font-semibold uppercase text-[#9CA3AF]">
+                  Win%
+                </p>
+                <p className="mt-1 text-2xl font-extrabold text-[#C4B5FD]">
+                  {result?.summary.games
+                    ? `${result.summary.winRate.toFixed(1)}%`
+                    : "—"}
+                </p>
+              </div>
+            </div>
+
+            {/* Gráfico de Distribuição 1º ao 8º */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4 lg:col-span-6">
+              <p className="mb-3 text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">
+                Distribuição de Colocações (1º ao 8º)
+              </p>
+              <div className="flex h-24 items-end gap-2">
+                {(result?.summary.placementDistribution ?? Array(8).fill(0)).map(
+                  (count, idx) => {
+                    const pct = Math.round((count / maxDist) * 100);
+                    const isTop4 = idx < 4;
+                    return (
+                      <div
+                        key={idx}
+                        className="flex flex-1 flex-col items-center gap-1"
+                      >
+                        <span className="text-[10px] font-semibold text-[#9CA3AF]">
+                          {count}
+                        </span>
+                        <div className="flex h-14 w-full items-end rounded bg-[#0A0A10] p-0.5">
+                          <div
+                            style={{ height: `${Math.max(4, pct)}%` }}
+                            className={`w-full rounded-sm transition-all ${
+                              idx === 0
+                                ? "bg-gradient-to-t from-[#8B5CF6] to-emerald-400"
+                                : isTop4
+                                ? "bg-gradient-to-t from-[#7C3AED] to-[#A78BFA]"
+                                : "bg-slate-600/70"
+                            }`}
+                          />
+                        </div>
+                        <span className="text-[10px] font-bold text-[#9CA3AF]">
+                          {idx + 1}º
+                        </span>
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            </div>
+          </div>
 
       {/* Tabelas Interativas de Sugestões (clique adiciona filtro na hora) */}
       <div className="rounded-xl border border-white/[0.08] bg-[#131420] p-4">
@@ -867,6 +885,8 @@ export function DataExplorerView() {
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

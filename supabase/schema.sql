@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS public.comp_stats (
   comp_key       text NOT NULL,
   name           text NOT NULL,
   platform       text NOT NULL, -- 'global' ou código da plataforma (ex: 'br1')
+  patch          text NOT NULL DEFAULT 'all', -- 'all' ou '16.2' / 'Atual'
   tier           text NOT NULL CHECK (tier IN ('S', 'A', 'B', 'C')),
   meta_score     numeric(6, 3) NOT NULL DEFAULT 0,
   games_played   integer NOT NULL DEFAULT 0,
@@ -37,8 +38,9 @@ CREATE TABLE IF NOT EXISTS public.comp_stats (
   win_rate       numeric(5, 2) NOT NULL,
   core_units     jsonb NOT NULL DEFAULT '[]'::jsonb,
   core_traits    jsonb NOT NULL DEFAULT '[]'::jsonb,
+  late_game_upgrades jsonb NOT NULL DEFAULT '[]'::jsonb,
   updated_at     timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT uq_comp_stats_key_platform UNIQUE (comp_key, platform)
+  CONSTRAINT uq_comp_stats_key_platform_patch UNIQUE (comp_key, platform, patch)
 );
 
 CREATE INDEX IF NOT EXISTS idx_comp_stats_platform_tier_avp
@@ -49,17 +51,18 @@ CREATE INDEX IF NOT EXISTS idx_comp_stats_platform_games
 
 -- 3. Estatísticas Agregadas de Campeões
 CREATE TABLE IF NOT EXISTS public.unit_stats (
-  id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  unit_id        text NOT NULL,
-  platform       text NOT NULL, -- 'global' ou código da plataforma
+  id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  unit_id         text NOT NULL,
+  platform        text NOT NULL, -- 'global' ou código da plataforma
+  patch           text NOT NULL DEFAULT 'all',
   games_played    integer NOT NULL DEFAULT 0,
   avg_placement   numeric(4, 2) NOT NULL,
   top4_rate       numeric(5, 2) NOT NULL,
   win_rate        numeric(5, 2) NOT NULL,
   three_star_rate numeric(5, 2) NOT NULL DEFAULT 0,
   best_items      jsonb NOT NULL DEFAULT '[]'::jsonb,
-  updated_at     timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT uq_unit_stats_id_platform UNIQUE (unit_id, platform)
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_unit_stats_id_platform_patch UNIQUE (unit_id, platform, patch)
 );
 
 CREATE INDEX IF NOT EXISTS idx_unit_stats_platform_avp
@@ -70,13 +73,14 @@ CREATE TABLE IF NOT EXISTS public.item_stats (
   id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   item_id        text NOT NULL,
   platform       text NOT NULL, -- 'global' ou código da plataforma
+  patch          text NOT NULL DEFAULT 'all',
   games_played   integer NOT NULL DEFAULT 0,
   avg_placement  numeric(4, 2) NOT NULL,
   top4_rate      numeric(5, 2) NOT NULL,
   win_rate       numeric(5, 2) NOT NULL,
   best_holders   jsonb NOT NULL DEFAULT '[]'::jsonb,
   updated_at     timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT uq_item_stats_id_platform UNIQUE (item_id, platform)
+  CONSTRAINT uq_item_stats_id_platform_patch UNIQUE (item_id, platform, patch)
 );
 
 CREATE INDEX IF NOT EXISTS idx_item_stats_platform_avp
@@ -89,13 +93,14 @@ CREATE TABLE IF NOT EXISTS public.trait_stats (
   num_units      integer NOT NULL,
   style          integer NOT NULL DEFAULT 1,
   platform       text NOT NULL,
+  patch          text NOT NULL DEFAULT 'all',
   games_played   integer NOT NULL DEFAULT 0,
   pick_rate      numeric(5, 2) NOT NULL DEFAULT 0,
   avg_placement  numeric(4, 2) NOT NULL,
   top4_rate      numeric(5, 2) NOT NULL,
   win_rate       numeric(5, 2) NOT NULL,
   updated_at     timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT uq_trait_stats_id_units_platform UNIQUE (trait_id, num_units, platform)
+  CONSTRAINT uq_trait_stats_id_units_platform_patch UNIQUE (trait_id, num_units, platform, patch)
 );
 
 CREATE INDEX IF NOT EXISTS idx_trait_stats_platform_avp

@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Search } from "lucide-react";
 import { useCDragon } from "@/components/providers/CDragonProvider";
 import {
   getAvpTextClass,
@@ -23,7 +24,7 @@ const COST_PILLS: Array<{ value: number | "ALL"; label: string }> = [
 ];
 
 export function ChampionsView() {
-  const { data: cdragon, selectedPlatform } = useCDragon();
+  const { data: cdragon, selectedPlatform, selectedPatch } = useCDragon();
   const [units, setUnits] = useState<UnitStatsRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +44,7 @@ export function ChampionsView() {
         setError(null);
         const params = new URLSearchParams({
           platform: selectedPlatform,
+          patch: selectedPatch,
           sort,
         });
         const res = await fetch(`/api/champions?${params.toString()}`);
@@ -63,7 +65,7 @@ export function ChampionsView() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPlatform, sort]);
+  }, [selectedPlatform, selectedPatch, sort]);
 
   const availableTraits = useMemo(() => {
     if (!cdragon) return [];
@@ -221,7 +223,14 @@ export function ChampionsView() {
                     className="hover:bg-[#191B2B] transition-colors"
                   >
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
+                      <Link
+                        href={`/champions/${encodeURIComponent(
+                          u.unit_id
+                        )}?region=${encodeURIComponent(
+                          selectedPlatform
+                        )}&patch=${encodeURIComponent(selectedPatch)}`}
+                        className="group flex items-center gap-3"
+                      >
                         <ChampionTooltip
                           unitId={u.unit_id}
                           fallbackItems={u.best_items}
@@ -242,15 +251,18 @@ export function ChampionsView() {
                             </div>
                           </div>
                         </ChampionTooltip>
-                        <div>
-                          <p className="font-semibold text-[#F4F4F8]">
-                            {champ?.name ?? u.unit_id}
-                          </p>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-semibold text-[#F4F4F8] group-hover:text-[#C4B5FD] transition-colors">
+                              {champ?.name ?? u.unit_id}
+                            </p>
+                            <ArrowRight className="h-3.5 w-3.5 text-[#6B7280] opacity-0 group-hover:opacity-100 group-hover:text-[#A78BFA] transition-all" />
+                          </div>
                           <p className="text-xs text-[#9CA3AF]">
                             {champ?.traits.join(" • ") || "—"}
                           </p>
                         </div>
-                      </div>
+                      </Link>
                     </td>
                     <td className="px-4 py-3 font-medium text-[#9CA3AF]">
                       {cost}

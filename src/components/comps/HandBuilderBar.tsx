@@ -83,7 +83,11 @@ export function HandBuilderBar({
 
               <button
                 type="button"
-                onClick={onClearAll}
+                aria-label="Limpar todos os filtros da mão"
+                onClick={() => {
+                  setUnitSearch("");
+                  onClearAll();
+                }}
                 className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0A0A10] px-2.5 py-1 text-xs font-medium text-[#9CA3AF] hover:border-[#8B5CF6]/45 hover:text-[#F4F4F8] transition-colors"
               >
                 <X className="h-3.5 w-3.5" />
@@ -162,6 +166,7 @@ export function HandBuilderBar({
               </span>
               <button
                 type="button"
+                aria-label={`Remover ${champ?.name ?? uid}`}
                 onClick={() => onToggleEarlyUnit(uid)}
                 className="text-[#9CA3AF] hover:text-white"
               >

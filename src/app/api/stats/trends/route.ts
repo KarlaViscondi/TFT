@@ -70,12 +70,13 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const region = (searchParams.get("region") ?? "global").toLowerCase();
+    const patch = searchParams.get("patch") || "all";
     const rawScope = searchParams.get("scope") ?? "units";
     const scope: "units" | "traits" | "items" =
       rawScope === "traits" || rawScope === "items" ? rawScope : "units";
 
-    const [{ rows }, cdragon] = await Promise.all([
-      loadMatchesForRegion(region),
+    const [{ rows, availablePatches }, cdragon] = await Promise.all([
+      loadMatchesForRegion(region, patch),
       getCDragonData(),
     ]);
 
@@ -83,6 +84,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         windowLabel: "Histórico insuficiente para tendências",
         trends: [],
+        availablePatches,
       });
     }
 
@@ -174,6 +176,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       windowLabel,
       trends,
+      availablePatches,
     });
   } catch (err) {
     const message =

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import React, { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { CDragonProvider } from "@/components/providers/CDragonProvider";
@@ -32,7 +33,13 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-[#0A0A10] text-[#F4F4F8]">
         <CDragonProvider>
-          <Navbar />
+          <Suspense
+            fallback={
+              <div className="h-16 border-b border-white/[0.08] bg-[#0A0A10]" />
+            }
+          >
+            <Navbar />
+          </Suspense>
           <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
             {children}
           </main>

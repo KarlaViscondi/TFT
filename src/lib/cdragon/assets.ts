@@ -13,6 +13,7 @@ export function cdragonAssetUrl(rawPath?: string | null): string | null {
   const normalizedPath = trimmed
     .replace(/^\/+/, "")
     .toLowerCase()
+    .replace(/^assets\/assets\//, "assets/")
     .replace(/\.(tex|dds)$/i, ".png");
 
   return `${CDRAGON_GAME_BASE}${normalizedPath}`;

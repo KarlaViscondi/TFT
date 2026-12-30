@@ -19,13 +19,27 @@ interface TacticianRow {
   winRate: number;
 }
 
+const RARITY_PT_BR: Record<string, string> = {
+  Default: "Padrão",
+  Rare: "Raro",
+  Epic: "Épico",
+  Legendary: "Lendário",
+  Mythic: "Mítico",
+  Prestige: "Prestígio",
+  Ultimate: "Prestígio",
+};
+
+function translateRarity(rarity: string): string {
+  return RARITY_PT_BR[rarity] ?? rarity;
+}
+
 export function TacticiansView() {
-  const { selectedPlatform } = useCDragon();
+  const { selectedPlatform, selectedPatch } = useCDragon();
   const [hasData, setHasData] = useState(true);
   const [tacticians, setTacticians] = useState<TacticianRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<"avp" | "top4" | "win" | "games">("avp");
+  const [sort, setSort] = useState<"games" | "avp" | "top4" | "win">("games");
 
   useEffect(() => {
     let cancelled = false;
@@ -33,7 +47,9 @@ export function TacticiansView() {
       try {
         setLoading(true);
         const res = await fetch(
-          `/api/stats/tacticians?region=${encodeURIComponent(selectedPlatform)}`
+          `/api/stats/tacticians?region=${encodeURIComponent(
+            selectedPlatform
+          )}&patch=${encodeURIComponent(selectedPatch)}`
         );
         if (res.ok) {
           const json = await res.json();
@@ -50,7 +66,7 @@ export function TacticiansView() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPlatform]);
+  }, [selectedPlatform, selectedPatch]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -65,8 +81,14 @@ export function TacticiansView() {
     list.sort((a, b) => {
       if (sort === "top4") return b.top4Rate - a.top4Rate;
       if (sort === "win") return b.winRate - a.winRate;
-      if (sort === "games") return b.games - a.games;
-      return a.avgPlacement - b.avgPlacement;
+      if (sort === "avp") {
+        // Prioriza amostras com >= 3 jogos quando ordenar por AVP
+        const aEnough = a.games >= 3 ? 0 : 1;
+        const bEnough = b.games >= 3 ? 0 : 1;
+        if (aEnough !== bEnough) return aEnough - bEnough;
+        return a.avgPlacement - b.avgPlacement;
+      }
+      return b.games - a.games || a.avgPlacement - b.avgPlacement;
     });
     return list;
   }, [tacticians, search, sort]);
@@ -127,14 +149,14 @@ export function TacticiansView() {
             <select
               value={sort}
               onChange={(e) =>
-                setSort(e.target.value as "avp" | "top4" | "win" | "games")
+                setSort(e.target.value as "games" | "avp" | "top4" | "win")
               }
               className="rounded-lg border border-white/[0.08] bg-[#0A0A10] px-3 py-2 text-sm text-[#F4F4F8] focus:border-[#8B5CF6] focus:outline-none"
             >
+              <option value="games">Ordenar: Mais Jogados</option>
               <option value="avp">Ordenar: Menor AVP</option>
               <option value="top4">Ordenar: Maior Top 4%</option>
               <option value="win">Ordenar: Maior Win%</option>
-              <option value="games">Ordenar: Mais Jogado</option>
             </select>
           </div>
 
@@ -176,17 +198,19 @@ export function TacticiansView() {
                           <p className="font-semibold text-[#F4F4F8]">
                             {t.name}
                           </p>
-                          {t.species && (
-                            <p className="text-xs text-[#9CA3AF]">
-                              {t.species}
-                            </p>
-                          )}
+                          {t.species &&
+                            !t.species.includes("_") &&
+                            t.species.toLowerCase() !== t.name.toLowerCase() && (
+                              <p className="text-xs text-[#9CA3AF]">
+                                {t.species}
+                              </p>
+                            )}
                         </div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <span className="rounded border border-white/[0.08] bg-[#0A0A10] px-2 py-0.5 text-xs font-medium text-[#C4B5FD]">
-                        {t.rarity}
+                        {translateRarity(t.rarity)}
                       </span>
                     </td>
                     <td

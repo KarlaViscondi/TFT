@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -89,7 +89,20 @@ function KTacticsLogo() {
 
 export function Navbar() {
   const pathname = usePathname();
-  const { data, selectedPlatform, setSelectedPlatform } = useCDragon();
+  const {
+    data,
+    selectedPlatform,
+    setSelectedPlatform,
+    selectedPatch,
+    setSelectedPatch,
+    availablePatches,
+  } = useCDragon();
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+
   const inStats =
     pathname.startsWith("/stats") ||
     pathname.startsWith("/champions") ||
@@ -107,7 +120,7 @@ export function Navbar() {
                 K-<span className="text-[#A78BFA]">Tactics</span>
               </span>
               <span className="hidden sm:inline-block rounded-full border border-white/[0.08] bg-[#131420] px-2.5 py-0.5 text-[11px] font-medium text-[#9CA3AF]">
-                {data ? `Set ${data.setNumber}` : "Carregando Set..."}
+                {mounted && data ? `Set ${data.setNumber}` : "Carregando Set..."}
               </span>
             </div>
           </Link>
@@ -121,14 +134,16 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
+                title={item.label}
+                aria-label={item.label}
+                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-all sm:px-3 ${
                   active
                     ? "border border-[#8B5CF6]/45 bg-[#8B5CF6]/15 text-[#C4B5FD] shadow-sm shadow-[#8B5CF6]/15"
                     : "border border-transparent text-[#9CA3AF] hover:bg-[#191B2B] hover:text-[#F4F4F8]"
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                <span>{item.label}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">{item.label}</span>
               </Link>
             );
           })}
@@ -163,22 +178,40 @@ export function Navbar() {
               })}
             </nav>
 
-            {/* Seletor global de Região para todas as sub-abas de Estatísticas */}
-            <div className="flex shrink-0 items-center gap-1.5 py-1.5">
-              <Globe className="h-3.5 w-3.5 text-[#A78BFA]" />
-              <select
-                value={selectedPlatform}
-                onChange={(e) => setSelectedPlatform(e.target.value)}
-                aria-label="Selecionar região"
-                className="rounded-lg border border-white/[0.08] bg-[#131420] px-2.5 py-1 text-xs font-semibold text-[#F4F4F8] focus:border-[#8B5CF6] focus:outline-none"
-              >
-                <option value="global">Global</option>
-                {PLATFORMS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.id.toUpperCase()}
-                  </option>
-                ))}
-              </select>
+            {/* Seletores globais de Região e Patch para todas as sub-abas de Estatísticas */}
+            <div className="flex shrink-0 items-center gap-2 py-1.5">
+              <div className="flex items-center gap-1.5">
+                <Globe className="h-3.5 w-3.5 text-[#A78BFA]" />
+                <select
+                  value={selectedPlatform}
+                  onChange={(e) => setSelectedPlatform(e.target.value)}
+                  aria-label="Selecionar região"
+                  className="rounded-lg border border-white/[0.08] bg-[#131420] px-2.5 py-1 text-xs font-semibold text-[#F4F4F8] focus:border-[#8B5CF6] focus:outline-none"
+                >
+                  <option value="global">Global</option>
+                  {PLATFORMS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.id.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {availablePatches.some((p) => /\d+\.\d+/.test(p)) && (
+                <select
+                  value={selectedPatch}
+                  onChange={(e) => setSelectedPatch(e.target.value)}
+                  aria-label="Selecionar patch"
+                  className="rounded-lg border border-white/[0.08] bg-[#131420] px-2.5 py-1 text-xs font-semibold text-[#F4F4F8] focus:border-[#8B5CF6] focus:outline-none"
+                >
+                  <option value="all">Todos os patches</option>
+                  {availablePatches.map((p) => (
+                    <option key={p} value={p}>
+                      Patch {p}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
         </div>

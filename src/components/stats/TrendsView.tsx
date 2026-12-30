@@ -1,7 +1,15 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Flame, Search, TrendingDown, TrendingUp } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Flame,
+  Loader2,
+  Search,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { useCDragon } from "@/components/providers/CDragonProvider";
 import {
   getAvpTextClass,
@@ -64,7 +72,7 @@ function AvpSparkline({
 }
 
 export function TrendsView() {
-  const { data: cdragon, selectedPlatform } = useCDragon();
+  const { data: cdragon, selectedPlatform, selectedPatch } = useCDragon();
   const [scope, setScope] = useState<"units" | "traits" | "items">("units");
   const [windowLabel, setWindowLabel] = useState("");
   const [trends, setTrends] = useState<TrendItem[]>([]);
@@ -82,7 +90,7 @@ export function TrendsView() {
         const res = await fetch(
           `/api/stats/trends?region=${encodeURIComponent(
             selectedPlatform
-          )}&scope=${scope}`
+          )}&patch=${encodeURIComponent(selectedPatch)}&scope=${scope}`
         );
         if (res.ok) {
           const json = await res.json();
@@ -99,19 +107,22 @@ export function TrendsView() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPlatform, scope]);
+  }, [selectedPlatform, selectedPatch, scope]);
 
-  const getDisplayName = (id: string) => {
-    if (scope === "units") {
-      return cdragon?.champions[id]?.name ?? id;
-    }
-    if (scope === "items") {
-      return resolveItem(id, cdragon?.items)?.name ?? id;
-    }
-    const [traitId, numUnits] = id.split("__");
-    const trName = cdragon?.traits[traitId]?.name ?? traitId;
-    return `${numUnits} ${trName}`;
-  };
+  const getDisplayName = useCallback(
+    (id: string) => {
+      if (scope === "units") {
+        return cdragon?.champions[id]?.name ?? id;
+      }
+      if (scope === "items") {
+        return resolveItem(id, cdragon?.items)?.name ?? id;
+      }
+      const [traitId, numUnits] = id.split("__");
+      const trName = cdragon?.traits[traitId]?.name ?? traitId;
+      return `${numUnits} ${trName}`;
+    },
+    [scope, cdragon]
+  );
 
   const bestRise = useMemo(() => {
     if (trends.length === 0) return null;
@@ -145,7 +156,7 @@ export function TrendsView() {
       return a.avpDelta - b.avpDelta;
     });
     return list;
-  }, [trends, search, sort, cdragon, scope]);
+  }, [trends, search, sort, getDisplayName]);
 
   const renderEntityBadge = (id: string) => {
     if (scope === "units") {
@@ -215,59 +226,76 @@ export function TrendsView() {
         </p>
       </div>
 
-      {/* 3 Cards de Destaque */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <div className="rounded-xl border border-emerald-500/30 bg-[#131420] p-4">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase text-emerald-400">
-            <TrendingUp className="h-4 w-4" />
-            Em Alta (Melhor Δ AVP)
+      {/* 3 Cards de Destaque (com skeleton enquanto carrega) */}
+      {loading ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2.5 rounded-xl border border-[#8B5CF6]/35 bg-[#131420] px-4 py-3 text-xs font-semibold text-[#C4B5FD]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#A78BFA]" />
+            <span>Calculando tendências do meta...</span>
           </div>
-          {bestRise ? (
-            <div className="mt-3 flex items-center justify-between gap-2">
-              {renderEntityBadge(bestRise.id)}
-              <span className="rounded-md bg-emerald-500/15 px-2 py-1 text-xs font-extrabold text-emerald-400">
-                {bestRise.avpDelta.toFixed(2)} AVP
-              </span>
-            </div>
-          ) : (
-            <p className="mt-3 text-xs text-[#6B7280]">Sem dados</p>
-          )}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-24 animate-pulse rounded-xl border border-white/[0.08] bg-[#1A1B2E]"
+              />
+            ))}
+          </div>
         </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-emerald-500/30 bg-[#131420] p-4">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase text-emerald-400">
+              <TrendingUp className="h-4 w-4" />
+              Em Alta (Melhor Δ AVP)
+            </div>
+            {bestRise ? (
+              <div className="mt-3 flex items-center justify-between gap-2">
+                {renderEntityBadge(bestRise.id)}
+                <span className="rounded-md bg-emerald-500/15 px-2 py-1 text-xs font-extrabold text-emerald-400">
+                  {bestRise.avpDelta.toFixed(2)} AVP
+                </span>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-[#6B7280]">Sem dados</p>
+            )}
+          </div>
 
-        <div className="rounded-xl border border-[#8B5CF6]/40 bg-[#131420] p-4">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#C4B5FD]">
-            <Flame className="h-4 w-4 text-[#A78BFA]" />
-            Mais Hype (Maior Δ Pick Rate)
-          </div>
-          {mostHype ? (
-            <div className="mt-3 flex items-center justify-between gap-2">
-              {renderEntityBadge(mostHype.id)}
-              <span className="rounded-md bg-[#8B5CF6]/20 px-2 py-1 text-xs font-extrabold text-[#C4B5FD]">
-                +{mostHype.pickRateDelta.toFixed(1)}% Pick
-              </span>
+          <div className="rounded-xl border border-[#8B5CF6]/40 bg-[#131420] p-4">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#C4B5FD]">
+              <Flame className="h-4 w-4 text-[#A78BFA]" />
+              Mais Hype (Maior Δ Pick Rate)
             </div>
-          ) : (
-            <p className="mt-3 text-xs text-[#6B7280]">Sem dados</p>
-          )}
-        </div>
+            {mostHype ? (
+              <div className="mt-3 flex items-center justify-between gap-2">
+                {renderEntityBadge(mostHype.id)}
+                <span className="rounded-md bg-[#8B5CF6]/20 px-2 py-1 text-xs font-extrabold text-[#C4B5FD]">
+                  +{mostHype.pickRateDelta.toFixed(1)}% Pick
+                </span>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-[#6B7280]">Sem dados</p>
+            )}
+          </div>
 
-        <div className="rounded-xl border border-rose-500/30 bg-[#131420] p-4">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase text-rose-400">
-            <TrendingDown className="h-4 w-4" />
-            Em Queda (Pior Δ AVP)
-          </div>
-          {worstDrop ? (
-            <div className="mt-3 flex items-center justify-between gap-2">
-              {renderEntityBadge(worstDrop.id)}
-              <span className="rounded-md bg-rose-500/15 px-2 py-1 text-xs font-extrabold text-rose-400">
-                +{worstDrop.avpDelta.toFixed(2)} AVP
-              </span>
+          <div className="rounded-xl border border-rose-500/30 bg-[#131420] p-4">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase text-rose-400">
+              <TrendingDown className="h-4 w-4" />
+              Em Queda (Pior Δ AVP)
             </div>
-          ) : (
-            <p className="mt-3 text-xs text-[#6B7280]">Sem dados</p>
-          )}
+            {worstDrop ? (
+              <div className="mt-3 flex items-center justify-between gap-2">
+                {renderEntityBadge(worstDrop.id)}
+                <span className="rounded-md bg-rose-500/15 px-2 py-1 text-xs font-extrabold text-rose-400">
+                  +{worstDrop.avpDelta.toFixed(2)} AVP
+                </span>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-[#6B7280]">Sem dados</p>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Controles */}
       <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-[#131420] p-4 lg:flex-row lg:items-center lg:justify-between">

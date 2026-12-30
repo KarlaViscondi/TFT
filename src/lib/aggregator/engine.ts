@@ -1,5 +1,6 @@
 import { resolveItem } from "@/lib/cdragon/assets";
 import { getCDragonData } from "@/lib/cdragon/cache";
+import { extractPatch } from "@/lib/stats/patch";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import type {
   CDragonSetData,
@@ -8,16 +9,18 @@ import type {
   CompStatsRow,
   ItemHolderStat,
   ItemStatsRow,
+  LateGameUpgrade,
   RiotMatchParticipant,
   TierRank,
   TraitStatsRow,
   UnitStatsRow,
 } from "@/types/tft";
 
-interface MatchRow {
+export interface MatchRow {
   match_id: string;
   platform: string;
   tft_set_number: number | null;
+  game_version?: string | null;
   participants: RiotMatchParticipant[];
 }
 
@@ -98,8 +101,7 @@ function filterCompletedItems(
  * além de 3 a 4 itens substitutos.
  */
 function computeBestTrioAndAlts(
-  boards: UnitBoardEntry[],
-  cdragon: CDragonSetData
+  boards: UnitBoardEntry[]
 ): { bestItems: string[]; altItems: string[] } {
   const itemizedBoards = boards.filter((b) => b.items.length > 0);
   const itemizedCount = itemizedBoards.length;
@@ -184,10 +186,16 @@ function computeBestTrioAndAlts(
 
 function identifyMainCarry(
   participant: RiotMatchParticipant,
-  cdragon: CDragonSetData
+  cdragon: CDragonSetData,
+  preferBaseRoster = true
 ): string | null {
-  const units = participant.units ?? [];
-  if (units.length === 0) return null;
+  const allUnits = participant.units ?? [];
+  if (allUnits.length === 0) return null;
+
+  const baseUnits = preferBaseRoster
+    ? allUnits.filter((u) => (cdragon.champions[u.character_id]?.cost ?? 1) <= 5)
+    : allUnits;
+  const units = baseUnits.length > 0 ? baseUnits : allUnits;
 
   const sorted = [...units].sort((a, b) => {
     const itemsA = filterCompletedItems(a.itemNames, cdragon).length;
@@ -245,8 +253,14 @@ function computeBaseClusterKey(
     };
   }
 
-  // Tabuleiro flex / Fast 9 / Lendários: agrupa pelas 3-4 peças de maior custo/itens
-  const flexUnits = [...(participant.units ?? [])]
+  // Tabuleiro flex / Fast 9 / Lendários: agrupa pelas 3-4 peças de custo 1-5 de maior custo/itens
+  const allUnits = participant.units ?? [];
+  const baseUnits = allUnits.filter(
+    (u) => (cdragon.champions[u.character_id]?.cost ?? 1) <= 5
+  );
+  const flexPool = baseUnits.length > 0 ? baseUnits : allUnits;
+
+  const flexUnits = [...flexPool]
     .sort((a, b) => {
       const costA = cdragon.champions[a.character_id]?.cost ?? a.rarity ?? 1;
       const costB = cdragon.champions[b.character_id]?.cost ?? b.rarity ?? 1;
@@ -284,6 +298,8 @@ function refreshClusterProfile(
     const seen = new Set<string>();
     for (const u of b.units ?? []) {
       if (!u.character_id || seen.has(u.character_id)) continue;
+      // Ignora campeões custo >= 6 na assinatura de clustering (agrupamento por plano 1-5)
+      if ((cdragon.champions[u.character_id]?.cost ?? 1) >= 6) continue;
       seen.add(u.character_id);
       unitCounts.set(u.character_id, (unitCounts.get(u.character_id) ?? 0) + 1);
     }
@@ -419,6 +435,7 @@ function assignPercentileTiers(
 function aggregateScope(
   boards: Array<{ participant: RiotMatchParticipant }>,
   platform: string,
+  patch: string,
   cdragon: CDragonSetData
 ): {
   comps: CompStatsRow[];
@@ -436,13 +453,34 @@ function aggregateScope(
     const isTop4 = placement <= 4 ? 1 : 0;
     const isWin = placement === 1 ? 1 : 0;
 
-    // 1. Unit & Item stats (filtrando componentes básicos soltos)
+    // 1. Unit & Item stats (deduplicado por tabuleiro para bater com o Explorador)
+    const boardUnitMap = new Map<
+      string,
+      { maxTier: number; items: string[]; itemSet: Set<string> }
+    >();
+
     for (const unit of participant.units ?? []) {
       const unitId = unit.character_id;
       if (!unitId) continue;
 
       const completedItems = filterCompletedItems(unit.itemNames, cdragon);
+      let entry = boardUnitMap.get(unitId);
+      if (!entry) {
+        entry = { maxTier: unit.tier ?? 1, items: [], itemSet: new Set() };
+        boardUnitMap.set(unitId, entry);
+      } else {
+        entry.maxTier = Math.max(entry.maxTier, unit.tier ?? 1);
+      }
 
+      for (const itemId of completedItems) {
+        if (!entry.itemSet.has(itemId)) {
+          entry.itemSet.add(itemId);
+          entry.items.push(itemId);
+        }
+      }
+    }
+
+    for (const [unitId, entry] of boardUnitMap.entries()) {
       let uAcc = unitAccMap.get(unitId);
       if (!uAcc) {
         uAcc = {
@@ -459,10 +497,10 @@ function aggregateScope(
       uAcc.placementSum += placement;
       uAcc.top4 += isTop4;
       uAcc.wins += isWin;
-      if ((unit.tier ?? 1) >= 3) uAcc.threeStar += 1;
-      uAcc.boards.push({ placement, items: completedItems });
+      if (entry.maxTier >= 3) uAcc.threeStar += 1;
+      uAcc.boards.push({ placement, items: entry.items });
 
-      for (const itemId of completedItems) {
+      for (const itemId of entry.items) {
         let iAcc = itemAccMap.get(itemId);
         if (!iAcc) {
           iAcc = {
@@ -543,19 +581,24 @@ function aggregateScope(
     cluster.boards.push(participant);
   }
 
-  // Perfilar todos os clusters iniciais e ordenar do maior para o menor
+  // Perfilar todos os clusters iniciais e ordenar de forma 100% determinística
   const initialClusters = [...initialClusterMap.values()];
   for (const cl of initialClusters) {
     refreshClusterProfile(cl, cdragon);
   }
-  initialClusters.sort((a, b) => b.boards.length - a.boards.length);
+  initialClusters.sort(
+    (a, b) =>
+      b.boards.length - a.boards.length ||
+      a.baseKey.localeCompare(b.baseKey)
+  );
 
-  // Etapa B: Merge por Similaridade de Peças (Jaccard >= 55% OU >= 4 comuns com mesmo carry/trait)
-  const mergedClusters: CompCluster[] = [];
+  // Etapa B (Passagem 1): Merge por Similaridade de Peças (custos 1-5)
+  const mergedPass1: CompCluster[] = [];
   for (const candidate of initialClusters) {
-    let targetCluster: CompCluster | null = null;
+    let bestTarget: CompCluster | null = null;
+    let bestJaccard = -1;
 
-    for (const existing of mergedClusters) {
+    for (const existing of mergedPass1) {
       const jaccard = jaccardSimilarity(existing.coreSet, candidate.coreSet);
       const commonCount = countIntersection(existing.coreSet, candidate.coreSet);
       const sameCarry = existing.mainCarryId === candidate.mainCarryId;
@@ -568,16 +611,107 @@ function aggregateScope(
         commonCount >= 5 ||
         (commonCount >= 4 && (sameCarry || sameMainTrait))
       ) {
+        if (
+          jaccard > bestJaccard ||
+          (jaccard === bestJaccard &&
+            bestTarget &&
+            existing.baseKey.localeCompare(bestTarget.baseKey) < 0)
+        ) {
+          bestJaccard = jaccard;
+          bestTarget = existing;
+        }
+      }
+    }
+
+    if (bestTarget) {
+      bestTarget.boards.push(...candidate.boards);
+      refreshClusterProfile(bestTarget, cdragon);
+    } else {
+      mergedPass1.push(candidate);
+    }
+  }
+
+  // Passagem 2 (Estabilização por centroide canônico de custos 1-5)
+  if (mergedPass1.length > 1) {
+    const centroids = mergedPass1.map((cl, idx) => ({
+      idx,
+      coreSet: new Set(cl.coreSet),
+      sig: [...cl.coreSet].sort().join(","),
+      boards: [] as RiotMatchParticipant[],
+    }));
+
+    for (let cIdx = 0; cIdx < mergedPass1.length; cIdx++) {
+      const cl = mergedPass1[cIdx];
+      for (const board of cl.boards) {
+        const boardUnits = new Set(
+          (board.units ?? [])
+            .map((u) => u.character_id)
+            .filter(
+              (id) => Boolean(id) && (cdragon.champions[id]?.cost ?? 1) <= 5
+            )
+            .sort()
+        );
+
+        let chosenIdx = cIdx;
+        let bestSim = -1;
+        let bestSig = centroids[cIdx].sig;
+
+        for (const cent of centroids) {
+          const sim = jaccardSimilarity(boardUnits, cent.coreSet);
+          if (sim < 0.35) continue;
+          if (
+            sim > bestSim ||
+            (sim === bestSim && cent.sig.localeCompare(bestSig) < 0)
+          ) {
+            bestSim = sim;
+            bestSig = cent.sig;
+            chosenIdx = cent.idx;
+          }
+        }
+
+        centroids[chosenIdx].boards.push(board);
+      }
+    }
+
+    for (let i = 0; i < mergedPass1.length; i++) {
+      mergedPass1[i].boards = centroids[i].boards;
+    }
+    for (let i = mergedPass1.length - 1; i >= 0; i--) {
+      if (mergedPass1[i].boards.length === 0) {
+        mergedPass1.splice(i, 1);
+      } else {
+        refreshClusterProfile(mergedPass1[i], cdragon);
+      }
+    }
+  }
+
+  // Merge Pós-Agrupamento por core_units (Regra 6 de 8, sem exceção de custo 6-7)
+  mergedPass1.sort(
+    (a, b) =>
+      b.boards.length - a.boards.length ||
+      [...a.coreSet]
+        .sort()
+        .join(",")
+        .localeCompare([...b.coreSet].sort().join(","))
+  );
+
+  const mergedClusters: CompCluster[] = [];
+  for (const cand of mergedPass1) {
+    let targetCluster: CompCluster | null = null;
+
+    for (const existing of mergedClusters) {
+      const commonCore = countIntersection(existing.coreSet, cand.coreSet);
+      if (commonCore >= 6) {
         targetCluster = existing;
         break;
       }
     }
 
     if (targetCluster) {
-      targetCluster.boards.push(...candidate.boards);
+      targetCluster.boards.push(...cand.boards);
       refreshClusterProfile(targetCluster, cdragon);
     } else {
-      mergedClusters.push(candidate);
+      mergedClusters.push(cand);
     }
   }
 
@@ -586,10 +720,11 @@ function aggregateScope(
   // Build UnitStatsRow[]
   const units: UnitStatsRow[] = [];
   for (const [unitId, u] of unitAccMap.entries()) {
-    const { bestItems } = computeBestTrioAndAlts(u.boards, cdragon);
+    const { bestItems } = computeBestTrioAndAlts(u.boards);
     units.push({
       unit_id: unitId,
       platform,
+      patch,
       games_played: u.games,
       avg_placement: round2(u.placementSum / u.games),
       top4_rate: round2((u.top4 / u.games) * 100),
@@ -619,6 +754,7 @@ function aggregateScope(
       num_units: t.numUnits,
       style: dominantStyle,
       platform,
+      patch,
       games_played: t.games,
       pick_rate: round2((t.games / scopeTotalBoards) * 100),
       avg_placement: round2(t.placementSum / t.games),
@@ -643,6 +779,7 @@ function aggregateScope(
     items.push({
       item_id: itemId,
       platform,
+      patch,
       games_played: it.games,
       avg_placement: round2(it.placementSum / it.games),
       top4_rate: round2((it.top4 / it.games) * 100),
@@ -694,7 +831,10 @@ function aggregateScope(
     >();
     const traitMap = new Map<
       string,
-      { styleSum: number; numUnitsSum: number; count: number }
+      {
+        count: number;
+        pairCounts: Map<string, { numUnits: number; style: number; count: number }>;
+      }
     >();
 
     for (const p of cl.boards) {
@@ -733,15 +873,21 @@ function aggregateScope(
       }
 
       for (const tr of p.traits ?? []) {
-        if (tr.style <= 0) continue;
+        const activeTier = tr.tier_current ?? tr.style ?? 0;
+        if (activeTier <= 0 || tr.style <= 0 || tr.num_units <= 0) continue;
         const prev = traitMap.get(tr.name) ?? {
-          styleSum: 0,
-          numUnitsSum: 0,
+          count: 0,
+          pairCounts: new Map(),
+        };
+        prev.count += 1;
+        const pKey = `${tr.num_units}__${tr.style}`;
+        const pair = prev.pairCounts.get(pKey) ?? {
+          numUnits: tr.num_units,
+          style: tr.style,
           count: 0,
         };
-        prev.styleSum += tr.style;
-        prev.numUnitsSum += tr.num_units;
-        prev.count += 1;
+        pair.count += 1;
+        prev.pairCounts.set(pKey, pair);
         traitMap.set(tr.name, prev);
       }
     }
@@ -774,15 +920,75 @@ function aggregateScope(
       };
     });
 
-    const candidateUnits = allClusterUnits
-      .filter((u) => u.frequency >= 30 || u.isCarry)
-      .sort((a, b) => b.frequency - a.frequency)
-      .slice(0, 8);
+    const baseQualified = allClusterUnits
+      .filter((u) => u.cost <= 5 && (u.frequency >= 30 || u.isCarry))
+      .sort((a, b) => b.frequency - a.frequency);
+    const baseRemaining = allClusterUnits
+      .filter(
+        (u) =>
+          u.cost <= 5 &&
+          !baseQualified.some((q) => q.unitId === u.unitId)
+      )
+      .sort((a, b) => b.frequency - a.frequency);
+    const basePool = [...baseQualified, ...baseRemaining];
+    const capFallback = allClusterUnits
+      .filter((u) => u.cost >= 6 && (u.frequency >= 30 || u.isCarry))
+      .sort((a, b) => b.frequency - a.frequency);
+
+    const candidateUnits = (
+      basePool.length >= 8 ? basePool : [...basePool, ...capFallback]
+    ).slice(0, 8);
+
+    // Calcular Melhorias de Fim de Jogo (campeões custo >= 6 no cluster)
+    const upgradeMap = new Map<
+      string,
+      { games: number; sum: number; top4: number; wins: number }
+    >();
+    for (const p of cl.boards) {
+      const seenCaps = new Set<string>();
+      for (const u of p.units ?? []) {
+        const uid = u.character_id;
+        if (!uid || seenCaps.has(uid)) continue;
+        if ((cdragon.champions[uid]?.cost ?? 1) < 6) continue;
+        seenCaps.add(uid);
+        const prev = upgradeMap.get(uid) ?? {
+          games: 0,
+          sum: 0,
+          top4: 0,
+          wins: 0,
+        };
+        prev.games += 1;
+        prev.sum += p.placement;
+        if (p.placement <= 4) prev.top4 += 1;
+        if (p.placement === 1) prev.wins += 1;
+        upgradeMap.set(uid, prev);
+      }
+    }
+    const minUpgradeGames = Math.max(10, Math.floor(games * 0.03));
+    const lateGameUpgrades: LateGameUpgrade[] = [...upgradeMap.entries()]
+      .filter(([, v]) => v.games >= minUpgradeGames)
+      .map(([character_id, v]) => {
+        const uAvp = round2(v.sum / v.games);
+        return {
+          character_id,
+          games: v.games,
+          avg_placement: uAvp,
+          top4_rate: round2((v.top4 / v.games) * 100),
+          win_rate: round2((v.wins / v.games) * 100),
+          delta: round2(uAvp - avp),
+        };
+      })
+      .sort((a, b) => b.games - a.games || a.avg_placement - b.avg_placement)
+      .slice(0, 4);
 
     const coreIds = new Set(candidateUnits.map((u) => u.unitId));
     const flexUnits: CompCoreUnit[] = allClusterUnits
       .filter(
-        (u) => !coreIds.has(u.unitId) && u.frequency >= 10 && u.frequency <= 45
+        (u) =>
+          !coreIds.has(u.unitId) &&
+          u.cost <= 5 &&
+          u.frequency >= 10 &&
+          u.frequency <= 45
       )
       .sort((a, b) => {
         if (b.frequency !== a.frequency) return b.frequency - a.frequency;
@@ -818,7 +1024,7 @@ function aggregateScope(
       .map((u) => {
         const isItemHolder = topHolderIds.has(u.unitId);
         const { bestItems, altItems } = isItemHolder
-          ? computeBestTrioAndAlts(u.cu.boards, cdragon)
+          ? computeBestTrioAndAlts(u.cu.boards)
           : { bestItems: [], altItems: [] };
 
         return {
@@ -848,13 +1054,107 @@ function aggregateScope(
       ...flexUnits,
     ];
 
-    const coreTraits: CompCoreTrait[] = [...traitMap.entries()]
-      .filter(([, stats]) => stats.count / games >= 0.4)
-      .map(([traitId, stats]) => ({
-        trait_id: traitId,
-        num_units: Math.max(1, Math.round(stats.numUnitsSum / stats.count)),
-        style: Math.max(1, Math.round(stats.styleSum / stats.count)),
-      }))
+    // Regra de Consistência: unidadesNoElenco (core_units + Emblemas BiS) vs. unidadesDasPartidas
+    const traitApiByName = new Map<string, string>();
+    for (const tr of Object.values(cdragon.traits)) {
+      traitApiByName.set(tr.name.toLowerCase(), tr.apiName);
+    }
+
+    const rosterTraitCounts = new Map<string, number>();
+    for (const u of rawUnits) {
+      // 1. Traits nativas do campeão
+      for (const trName of cdragon.champions[u.unit_id]?.traits ?? []) {
+        const traitId = traitApiByName.get(trName.toLowerCase()) ?? trName;
+        rosterTraitCounts.set(
+          traitId,
+          (rosterTraitCounts.get(traitId) ?? 0) + 1
+        );
+      }
+
+      // 2. Emblemas equipados nos BiS (best_items) de core_units
+      for (const itemId of u.best_items ?? []) {
+        const itemInfo = resolveItem(itemId, cdragon.items);
+        if (!itemInfo) continue;
+
+        const matchedEmblemTraits = new Set<string>();
+        for (const at of itemInfo.associatedTraits ?? []) {
+          const atName = cdragon.traits[at]?.name?.toLowerCase();
+          const resolvedId =
+            (atName ? traitApiByName.get(atName) : undefined) ?? at;
+          matchedEmblemTraits.add(resolvedId);
+        }
+
+        if (matchedEmblemTraits.size === 0) {
+          const itemNameLower = itemInfo.name.toLowerCase();
+          if (
+            itemNameLower.includes("emblema") ||
+            itemNameLower.includes("emblem")
+          ) {
+            for (const [trNameLower, trApiId] of traitApiByName.entries()) {
+              if (itemNameLower.includes(trNameLower)) {
+                matchedEmblemTraits.add(trApiId);
+              }
+            }
+          }
+        }
+
+        for (const traitId of matchedEmblemTraits) {
+          rosterTraitCounts.set(
+            traitId,
+            (rosterTraitCounts.get(traitId) ?? 0) + 1
+          );
+        }
+      }
+    }
+
+    const resolveStyleForCount = (
+      traitId: string,
+      numUnits: number,
+      fallbackStyle: number
+    ): number => {
+      const effects = cdragon.traits[traitId]?.effects ?? [];
+      const matched =
+        effects.find(
+          (e) => numUnits >= e.minUnits && numUnits <= e.maxUnits
+        ) ??
+        [...effects]
+          .filter((e) => numUnits >= e.minUnits)
+          .sort((a, b) => b.minUnits - a.minUnits)[0];
+      return matched?.style ?? fallbackStyle;
+    };
+
+    const coreTraits: CompCoreTrait[] = [...rosterTraitCounts.entries()]
+      .map(([traitId, unidadesNoElenco]) => {
+        const stats = traitMap.get(traitId);
+        const modePair = stats
+          ? [...stats.pairCounts.values()].sort((a, b) => {
+              if (b.count !== a.count) return b.count - a.count;
+              if (b.style !== a.style) return b.style - a.style;
+              return b.numUnits - a.numUnits;
+            })[0]
+          : undefined;
+
+        const unidadesDasPartidas = modePair?.numUnits;
+        const isStarCountTrait =
+          traitId === "DA_KDA19" || /kda/i.test(traitId);
+
+        const numUnits = isStarCountTrait
+          ? unidadesDasPartidas ?? 0
+          : unidadesNoElenco;
+
+        const style = resolveStyleForCount(
+          traitId,
+          numUnits,
+          isStarCountTrait ? modePair?.style ?? 0 : 0
+        );
+
+        return {
+          trait_id: traitId,
+          num_units: numUnits,
+          style,
+        };
+      })
+      .filter((t) => t.num_units > 0 && t.style > 0)
       .sort((a, b) => {
         if (b.style !== a.style) return b.style - a.style;
         return b.num_units - a.num_units;
@@ -865,10 +1165,22 @@ function aggregateScope(
     const traitName = mainTraitId
       ? cdragon.traits[mainTraitId]?.name ?? mainTraitId
       : "Flex";
-    const carryName =
-      cdragon.champions[cl.mainCarryId]?.name ?? cl.mainCarryId;
 
-    let compKey = slugifyKey(`${mainTraitId ?? "flex"}_${cl.mainCarryId}`);
+    // Carry do nome estritamente selecionado dentre os 8 core_units finais (priorizando custo 1-5)
+    const baseRawUnits = rawUnits.filter(
+      (u) => (cdragon.champions[u.unit_id]?.cost ?? 1) <= 5
+    );
+    const namingPool = baseRawUnits.length > 0 ? baseRawUnits : rawUnits;
+    const nameCarryUnit =
+      namingPool.find((u) => u.unit_id === cl.mainCarryId) ??
+      namingPool.find((u) => u.is_item_holder) ??
+      namingPool[0] ??
+      rawUnits[0];
+    const nameCarryId = nameCarryUnit?.unit_id ?? cl.mainCarryId;
+    const carryName =
+      cdragon.champions[nameCarryId]?.name ?? nameCarryId;
+
+    let compKey = slugifyKey(`${mainTraitId ?? "flex"}_${nameCarryId}`);
     if (usedCompKeys.has(compKey)) {
       let suffix = 2;
       while (usedCompKeys.has(`${compKey}-${suffix}`)) suffix += 1;
@@ -881,6 +1193,7 @@ function aggregateScope(
         comp_key: compKey,
         name: `${traitName} ${carryName}`,
         platform,
+        patch,
         tier: "C",
         meta_score: metaScore,
         games_played: games,
@@ -889,6 +1202,7 @@ function aggregateScope(
         win_rate: winRate,
         core_units: coreUnits,
         core_traits: coreTraits,
+        late_game_upgrades: lateGameUpgrades,
         updated_at: nowIso,
       },
       bayesianAvp,
@@ -896,9 +1210,67 @@ function aggregateScope(
     });
   }
 
+  // Desambiguação automática de nomes repetidos
+  const byName = new Map<string, typeof compsWithScores>();
+  for (const item of compsWithScores) {
+    const list = byName.get(item.comp.name) ?? [];
+    list.push(item);
+    byName.set(item.comp.name, list);
+  }
+  for (const [, group] of byName.entries()) {
+    if (group.length <= 1) continue;
+    const unitPresence = new Map<string, number>();
+    for (const item of group) {
+      for (const u of item.comp.core_units.filter((x) => !x.is_flex)) {
+        unitPresence.set(u.unit_id, (unitPresence.get(u.unit_id) ?? 0) + 1);
+      }
+    }
+    for (const item of group) {
+      const candidates = item.comp.core_units
+        .filter((x) => !x.is_flex)
+        .sort((a, b) => {
+          const presA = unitPresence.get(a.unit_id) ?? 0;
+          const presB = unitPresence.get(b.unit_id) ?? 0;
+          if (presA !== presB) return presA - presB;
+          const costA = cdragon.champions[a.unit_id]?.cost ?? 1;
+          const costB = cdragon.champions[b.unit_id]?.cost ?? 1;
+          if (costB !== costA) return costB - costA;
+          if (b.frequency !== a.frequency) return b.frequency - a.frequency;
+          return a.unit_id.localeCompare(b.unit_id);
+        });
+      const distinct = candidates[0];
+      if (distinct) {
+        const distinctName =
+          cdragon.champions[distinct.unit_id]?.name ?? distinct.unit_id;
+        item.comp.name = `${item.comp.name} (${distinctName})`;
+      }
+    }
+  }
+
   const comps = assignPercentileTiers(compsWithScores);
 
   return { comps, units, items, traits };
+}
+
+export function aggregateMatchesInMemory(
+  rows: MatchRow[],
+  cdragon: CDragonSetData,
+  platform = "global",
+  patch = "all"
+) {
+  const sortedRows = [...rows].sort((a, b) =>
+    a.match_id.localeCompare(b.match_id)
+  );
+  const boards: Array<{ participant: RiotMatchParticipant }> = [];
+  for (const row of sortedRows) {
+    const sortedParticipants = [...(row.participants ?? [])].sort((a, b) =>
+      (a.puuid ?? "").localeCompare(b.puuid ?? "")
+    );
+    for (const participant of sortedParticipants) {
+      boards.push({ participant });
+    }
+  }
+  return aggregateScope(boards, platform, patch, cdragon);
 }
 
 export interface AggregationResult {
@@ -923,7 +1295,7 @@ export async function runAggregation(): Promise<AggregationResult> {
   for (let offset = 0; offset < MAX_MATCHES; offset += PAGE_SIZE) {
     const { data: matchRows, error } = await supabase
       .from("matches")
-      .select("match_id, platform, tft_set_number, participants")
+      .select("match_id, platform, tft_set_number, game_version, participants")
       .eq("tft_set_number", targetSet)
       .order("game_datetime", { ascending: false })
       .range(offset, offset + PAGE_SIZE - 1);
@@ -948,41 +1320,63 @@ export async function runAggregation(): Promise<AggregationResult> {
     };
   }
 
-  const boardsByPlatform = new Map<
-    string,
-    Array<{ participant: RiotMatchParticipant }>
-  >();
-  const globalBoards: Array<{ participant: RiotMatchParticipant }> = [];
+  type BoardEntry = { participant: RiotMatchParticipant };
+  const boardsByPlatformPatch = new Map<string, Map<string, BoardEntry[]>>();
+  const patchesSet = new Set<string>();
+
+  const pushBoard = (platform: string, patch: string, board: BoardEntry) => {
+    let byPatch = boardsByPlatformPatch.get(platform);
+    if (!byPatch) {
+      byPatch = new Map<string, BoardEntry[]>();
+      boardsByPlatformPatch.set(platform, byPatch);
+    }
+    let list = byPatch.get(patch);
+    if (!list) {
+      list = [];
+      byPatch.set(patch, list);
+    }
+    list.push(board);
+  };
+
+  // Ordenação determinística obrigatória na entrada (match_id ASC, puuid ASC)
+  rows.sort((a, b) => a.match_id.localeCompare(b.match_id));
 
   for (const row of rows) {
     const plat = row.platform.toLowerCase();
-    const list = boardsByPlatform.get(plat) ?? [];
-    for (const p of row.participants ?? []) {
-      list.push({ participant: p });
-      globalBoards.push({ participant: p });
+    const rawVersion =
+      row.game_version ??
+      (row as { info?: { game_version?: string } }).info?.game_version ??
+      (row as { raw_data?: { info?: { game_version?: string } } }).raw_data
+        ?.info?.game_version;
+    const patch = extractPatch(rawVersion);
+    patchesSet.add(patch);
+    const sortedParticipants = [...(row.participants ?? [])].sort((a, b) =>
+      (a.puuid ?? "").localeCompare(b.puuid ?? "")
+    );
+    for (const p of sortedParticipants) {
+      const board: BoardEntry = { participant: p };
+      pushBoard("global", "all", board);
+      pushBoard("global", patch, board);
+      pushBoard(plat, "all", board);
+      pushBoard(plat, patch, board);
     }
-    boardsByPlatform.set(plat, list);
   }
 
   const allComps: CompStatsRow[] = [];
   const allUnits: UnitStatsRow[] = [];
   const allItems: ItemStatsRow[] = [];
   const allTraits: TraitStatsRow[] = [];
-  const platformsUpdated: string[] = ["global"];
+  const platformsUpdated: string[] = [];
 
-  const globalAgg = aggregateScope(globalBoards, "global", cdragon);
-  allComps.push(...globalAgg.comps);
-  allUnits.push(...globalAgg.units);
-  allItems.push(...globalAgg.items);
-  allTraits.push(...globalAgg.traits);
-
-  for (const [platform, boards] of boardsByPlatform.entries()) {
+  for (const [platform, byPatch] of boardsByPlatformPatch.entries()) {
     platformsUpdated.push(platform);
-    const platAgg = aggregateScope(boards, platform, cdragon);
-    allComps.push(...platAgg.comps);
-    allUnits.push(...platAgg.units);
-    allItems.push(...platAgg.items);
-    allTraits.push(...platAgg.traits);
+    for (const [patch, boards] of byPatch.entries()) {
+      const agg = aggregateScope(boards, platform, patch, cdragon);
+      allComps.push(...agg.comps);
+      allUnits.push(...agg.units);
+      allItems.push(...agg.items);
+      allTraits.push(...agg.traits);
+    }
   }
 
   await supabase.from("comp_stats").delete().neq("id", 0);
@@ -1007,10 +1401,10 @@ export async function runAggregation(): Promise<AggregationResult> {
     }
   };
 
-  await chunkUpsert("comp_stats", allComps, "comp_key,platform");
-  await chunkUpsert("unit_stats", allUnits, "unit_id,platform");
-  await chunkUpsert("item_stats", allItems, "item_id,platform");
-  await chunkUpsert("trait_stats", allTraits, "trait_id,num_units,platform");
+  await chunkUpsert("comp_stats", allComps, "comp_key,platform,patch");
+  await chunkUpsert("unit_stats", allUnits, "unit_id,platform,patch");
+  await chunkUpsert("item_stats", allItems, "item_id,platform,patch");
+  await chunkUpsert("trait_stats", allTraits, "trait_id,num_units,platform,patch");
 
   return {
     setNumber: targetSet,

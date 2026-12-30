@@ -10,9 +10,10 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const region = (searchParams.get("region") ?? "global").toLowerCase();
+    const patch = searchParams.get("patch") || "all";
 
-    const [{ rows }, companions] = await Promise.all([
-      loadMatchesForRegion(region),
+    const [{ rows, availablePatches }, companions] = await Promise.all([
+      loadMatchesForRegion(region, patch),
       getCompanionsData(),
     ]);
 
@@ -87,6 +88,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         hasCompanionData: false,
         tacticians: [],
+        availablePatches,
         debug: { totalParticipants, withCompanion },
       });
     }
@@ -104,10 +106,17 @@ export async function GET(request: Request) {
             }`
           : "Estrategista";
 
+        const cleanSpecies =
+          info?.speciesName &&
+          !info.speciesName.startsWith("companion_species_name_") &&
+          !info.speciesName.includes("_")
+            ? info.speciesName
+            : "";
+
         return {
           id: t.key,
           name: info?.name ?? fallbackName,
-          species: info?.speciesName ?? t.species,
+          species: cleanSpecies,
           rarity: info?.rarity ?? "Default",
           icon: info?.icon ?? "",
           games: t.games,
@@ -117,11 +126,12 @@ export async function GET(request: Request) {
           winRate: round2((t.wins / t.games) * 100),
         };
       })
-      .sort((a, b) => a.avgPlacement - b.avgPlacement);
+      .sort((a, b) => b.games - a.games || a.avgPlacement - b.avgPlacement);
 
     return NextResponse.json({
       hasCompanionData: true,
       tacticians,
+      availablePatches,
       debug: { totalParticipants, withCompanion },
     });
   } catch (err) {

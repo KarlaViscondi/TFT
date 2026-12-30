@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { LayoutGrid, Search, Table2 } from "lucide-react";
+import { Info, LayoutGrid, Search, Table2 } from "lucide-react";
 import { useCDragon } from "@/components/providers/CDragonProvider";
 import { normalizeText } from "@/lib/cdragon/assets";
 import type {
@@ -53,7 +53,7 @@ const CATEGORY_GROUP_LABEL: Record<AugmentCategory, string> = {
 };
 
 export function AugmentsTierView() {
-  const { data: cdragon, selectedPlatform } = useCDragon();
+  const { data: cdragon, selectedPlatform, selectedPatch } = useCDragon();
   const [comps, setComps] = useState<CompStatsRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -73,7 +73,9 @@ export function AugmentsTierView() {
       try {
         setLoading(true);
         const res = await fetch(
-          `/api/comps?platform=${encodeURIComponent(selectedPlatform)}&sort=meta`
+          `/api/comps?platform=${encodeURIComponent(
+            selectedPlatform
+          )}&patch=${encodeURIComponent(selectedPatch)}&sort=meta`
         );
         if (res.ok) {
           const json = await res.json();
@@ -89,7 +91,7 @@ export function AugmentsTierView() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPlatform]);
+  }, [selectedPlatform, selectedPatch]);
 
   const rankedAugments = useMemo<ScoredAugment[]>(() => {
     if (!cdragon) return [];
@@ -235,6 +237,12 @@ export function AugmentsTierView() {
           </span>
           .
         </p>
+        <div className="mt-2.5 inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#131420] px-3 py-1.5 text-xs text-[#9CA3AF]">
+          <Info className="h-3.5 w-3.5 shrink-0 text-[#A78BFA]" />
+          <span>
+            Nota: a Riot API não fornece estatísticas de AVP para aprimoramentos — este ranking reflete a sinergia com as composições Tier S/A do meta.
+          </span>
+        </div>
       </div>
 
       {/* Barra de Filtros */}

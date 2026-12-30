@@ -5,9 +5,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   Database,
+  Lock,
+  LogOut,
   Play,
   RefreshCw,
   Server,
+  ShieldAlert,
 } from "lucide-react";
 import { MAIN_QUEUE_PLATFORMS, PLATFORMS } from "@/lib/riot/regions";
 import type { SyncLogRow } from "@/types/tft";
@@ -21,6 +24,12 @@ export function SyncPanel() {
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
   const [authWarning, setAuthWarning] = useState<string | null>(null);
   const [dbLogs, setDbLogs] = useState<SyncLogRow[]>([]);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [isProtected, setIsProtected] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   const loadDbLogs = useCallback(async () => {
     try {
@@ -35,8 +44,61 @@ export function SyncPanel() {
   }, []);
 
   useEffect(() => {
-    void loadDbLogs();
-  }, [loadDbLogs]);
+    let cancelled = false;
+    fetch("/api/sync/auth")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json) {
+          setIsProtected(Boolean(json.protected));
+          setIsAuthenticated(Boolean(json.authenticated));
+        }
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (!cancelled) setAuthChecking(false);
+      });
+
+    fetch("/api/sync-logs")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.logs) {
+          setDbLogs(json.logs);
+        }
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const res = await fetch("/api/sync/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: passwordInput }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setUnlockError(json.error || "Senha incorreta.");
+      } else {
+        setIsAuthenticated(true);
+        setPasswordInput("");
+      }
+    } catch {
+      setUnlockError("Falha ao validar senha.");
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/sync/auth", { method: "DELETE" }).catch(() => null);
+    setIsAuthenticated(false);
+  };
 
   const appendLog = (msg: string) => {
     const time = new Date().toLocaleTimeString("pt-BR");
@@ -113,8 +175,81 @@ export function SyncPanel() {
     }
   };
 
+  if (authChecking) {
+    return (
+      <div className="flex items-center justify-center rounded-xl border border-white/[0.08] bg-[#131420] p-10 text-sm text-[#9CA3AF]">
+        <RefreshCw className="mr-2 h-4 w-4 animate-spin text-[#8B5CF6]" />
+        Verificando acesso ao painel Sync...
+      </div>
+    );
+  }
+
+  if (isProtected && !isAuthenticated) {
+    return (
+      <div className="mx-auto max-w-md rounded-2xl border border-[#8B5CF6]/35 bg-[#131420] p-6 shadow-xl shadow-black/40">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#8B5CF6]/15 text-[#C4B5FD]">
+            <Lock className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-[#F4F4F8]">
+              Painel Sync Protegido
+            </h2>
+            <p className="text-xs text-[#9CA3AF]">
+              Informe a senha de administrador para coletar ou reprocessar dados.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleUnlock} className="space-y-3">
+          <input
+            type="password"
+            value={passwordInput}
+            onChange={(e) => setPasswordInput(e.target.value)}
+            placeholder="ADMIN_SYNC_SECRET"
+            autoFocus
+            className="w-full rounded-lg border border-white/[0.08] bg-[#0A0A10] px-3.5 py-2.5 text-sm text-[#F4F4F8] placeholder-[#6B7280] focus:border-[#8B5CF6] focus:outline-none"
+          />
+          {unlockError && (
+            <p className="text-xs font-medium text-rose-400">{unlockError}</p>
+          )}
+          <button
+            type="submit"
+            disabled={unlocking || !passwordInput.trim()}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#8B5CF6] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#A78BFA] disabled:opacity-50 transition-colors"
+          >
+            <Lock className="h-4 w-4" />
+            {unlocking ? "Verificando..." : "Desbloquear Painel"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
+      {!isProtected && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-950/20 px-4 py-3 text-xs text-amber-200/90">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <span>
+            Modo local sem senha: <code className="font-mono text-amber-300">ADMIN_SYNC_SECRET</code> não está definido. Defina-o nas variáveis de ambiente antes de fazer deploy público.
+          </span>
+        </div>
+      )}
+
+      {isProtected && isAuthenticated && (
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#131420] px-3 py-1.5 text-xs font-semibold text-[#9CA3AF] hover:border-white/20 hover:text-[#F4F4F8] transition-colors"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sair
+          </button>
+        </div>
+      )}
+
       {authWarning && (
         <div className="flex items-start gap-3 rounded-xl border border-rose-500/45 bg-rose-950/35 p-4 text-rose-200">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />

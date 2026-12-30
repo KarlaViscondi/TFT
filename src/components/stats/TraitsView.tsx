@@ -46,7 +46,7 @@ function getTraitStyleMeta(style: number): {
 }
 
 export function TraitsView() {
-  const { data: cdragon, selectedPlatform } = useCDragon();
+  const { data: cdragon, selectedPlatform, selectedPatch } = useCDragon();
   const [traits, setTraits] = useState<TraitStatsRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +65,7 @@ export function TraitsView() {
         setError(null);
         const params = new URLSearchParams({
           platform: selectedPlatform,
+          patch: selectedPatch,
           sort,
         });
         const res = await fetch(`/api/traits?${params.toString()}`);
@@ -85,7 +86,7 @@ export function TraitsView() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPlatform, sort]);
+  }, [selectedPlatform, selectedPatch, sort]);
 
   // Mapeia campeões por trait (em lowercase)
   const championsByTraitName = useMemo(() => {

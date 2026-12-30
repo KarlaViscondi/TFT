@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { AugmentCategory, AugmentTier, CDragonAugment } from "@/types/tft";
 import { AugmentIcon } from "./AugmentIcon";
@@ -56,11 +56,11 @@ export function AugmentTooltip({ augment, children }: AugmentTooltipProps) {
     top: 0,
     ready: false,
   });
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
 
   useLayoutEffect(() => {
     if (!open || !triggerRef.current || !tooltipRef.current) return;

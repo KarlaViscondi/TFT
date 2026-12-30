@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runAggregation } from "@/lib/aggregator/engine";
+import { isSyncAuthorized } from "@/lib/auth/syncAuth";
 import { getCDragonData } from "@/lib/cdragon/cache";
 import {
   fetchMatchDetail,
@@ -19,6 +20,14 @@ interface SyncRequestBody {
 }
 
 export async function POST(request: Request) {
+  const auth = await isSyncAuthorized(request);
+  if (!auth.authorized) {
+    return NextResponse.json(
+      { error: "Acesso não autorizado. Desbloqueie o painel Sync primeiro." },
+      { status: 401 }
+    );
+  }
+
   let platform = "br1";
   let fetchedCount = 0;
   const supabase = getSupabaseAdmin();

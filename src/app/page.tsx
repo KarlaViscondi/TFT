@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense } from "react";
 import { CompsView } from "@/components/comps/CompsView";
 
 export default function HomePage() {
@@ -13,7 +13,20 @@ export default function HomePage() {
         </p>
       </div>
 
-      <CompsView />
+      <Suspense
+        fallback={
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-32 animate-pulse rounded-xl border border-white/[0.08] bg-[#131420]"
+              />
+            ))}
+          </div>
+        }
+      >
+        <CompsView />
+      </Suspense>
     </div>
   );
 }

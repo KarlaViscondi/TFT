@@ -1,7 +1,18 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Check, ChevronDown, Copy, RotateCcw, X } from "lucide-react";
+import Link from "next/link";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Hammer,
+  Link2,
+  RotateCcw,
+  Sparkles,
+  Star,
+  X,
+} from "lucide-react";
 import { useCDragon } from "@/components/providers/CDragonProvider";
 import {
   getAvpTextClass,
@@ -15,6 +26,7 @@ import {
   findBestItemHolderForComp,
   type PivotMatchResult,
 } from "@/lib/tft/pivotMatcher";
+import { buildCompGameplan } from "@/lib/tft/gameplanBuilder";
 import type { CompCoreUnit, CompStatsRow } from "@/types/tft";
 import { ChampionTooltip } from "@/components/ui/ChampionTooltip";
 import { TierBadge } from "@/components/ui/TierBadge";
@@ -29,7 +41,12 @@ interface CompCardProps {
   hasHandFilters?: boolean;
   pivot?: PivotMatchResult | null;
   dimmed?: boolean;
+  isFavorite?: boolean;
+  onToggleFavorite?: () => void;
   onToggleExpand: () => void;
+  initialBoardParam?: string | null;
+  onBoardChange?: (serialized: string | null) => void;
+  cardRef?: (el: HTMLDivElement | null) => void;
 }
 
 function MiniHexUnit({ unit }: { unit: CompCoreUnit }) {
@@ -71,10 +88,16 @@ export function CompCard({
   hasHandFilters = false,
   pivot = null,
   dimmed = false,
+  isFavorite = false,
+  onToggleFavorite,
   onToggleExpand,
+  initialBoardParam = null,
+  onBoardChange,
+  cardRef,
 }: CompCardProps) {
   const { data, unitBestItems } = useCDragon();
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [boardResetSignal, setBoardResetSignal] = useState(0);
 
   // Roster principal (excluindo unidades flex secundárias)
@@ -256,8 +279,30 @@ export function CompCard({
 
   const matchScore = pivot?.matchScore ?? 0;
 
+  const gameplan = useMemo(() => {
+    if (!expanded || !data) return null;
+    return buildCompGameplan(
+      comp,
+      data,
+      pivot,
+      earlyUnits.map((u) => u.unit_id),
+      flexUnits.map((u) => u.unit_id)
+    );
+  }, [expanded, data, comp, pivot, earlyUnits, flexUnits]);
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   return (
     <div
+      ref={cardRef}
       className={`rounded-xl border bg-[#131420] transition-all ${
         expanded
           ? "border-[#8B5CF6]/45 shadow-lg shadow-[#8B5CF6]/10"
@@ -306,50 +351,58 @@ export function CompCard({
                 )}
               </div>
 
-              {/* Pílula compacta de transição Holder -> Carry quando houver filtros na barra "Na Mão" */}
-              {hasHandFilters && pivot?.bestItemHolder && (
-                <div
-                  className={`mt-1.5 inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] ${
-                    pivot.userHolderMatch
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                      : "border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF]"
-                  }`}
-                >
-                  <span className="font-semibold">
-                    {pivot.userHolderMatch
-                      ? `${pivot.userHolderMatch.role}:`
-                      : "Holder:"}
-                  </span>
-                  {(() => {
-                    const hId =
-                      pivot.userHolderMatch?.championId ??
-                      pivot.bestItemHolder.championId;
-                    const hChamp = data?.champions[hId];
-                    const cChamp =
-                      data?.champions[pivot.bestItemHolder.targetCarryId];
-                    return (
+              {/* Pílulas compactas de Holder e Slam (ocultas quando expandido para evitar duplicação com o plano detalhado) */}
+              {!expanded && hasHandFilters && pivot?.bestItemHolder && (() => {
+                const craftOverride = pivot.craftableNow.find(
+                  (c) => c.holderId
+                );
+                const hId =
+                  craftOverride?.holderId ??
+                  pivot.userHolderMatch?.championId ??
+                  pivot.bestItemHolder.championId;
+                const cId =
+                  craftOverride?.targetCarryId ??
+                  pivot.bestItemHolder.targetCarryId;
+                const hChamp = data?.champions[hId];
+                const cChamp = data?.champions[cId];
+                const isDirect = Boolean(craftOverride?.isDirectEquip);
+
+                return (
+                  <div
+                    className={`mt-1.5 inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] ${
+                      pivot.userHolderMatch
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                        : "border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF]"
+                    }`}
+                  >
+                    <span className="font-semibold">
+                      {isDirect
+                        ? "Equipar:"
+                        : pivot.userHolderMatch && !craftOverride
+                        ? `${pivot.userHolderMatch.role}:`
+                        : "Holder:"}
+                    </span>
+                    <ChampionTooltip unitId={hId}>
+                      <div
+                        className={`h-5 w-5 rounded ${getCostFrameClass(
+                          hChamp?.cost ?? 1
+                        )}`}
+                      >
+                        <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#0A0A10]">
+                          {hChamp?.icon && (
+                            <img
+                              src={hChamp.icon}
+                              alt={hChamp.name}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </ChampionTooltip>
+                    {!isDirect && (
                       <>
-                        <ChampionTooltip unitId={hId}>
-                          <div
-                            className={`h-5 w-5 rounded ${getCostFrameClass(
-                              hChamp?.cost ?? 1
-                            )}`}
-                          >
-                            <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#0A0A10]">
-                              {hChamp?.icon && (
-                                <img
-                                  src={hChamp.icon}
-                                  alt={hChamp.name}
-                                  className="h-full w-full object-cover"
-                                />
-                              )}
-                            </div>
-                          </div>
-                        </ChampionTooltip>
                         <span className="text-[#6B7280]">→</span>
-                        <ChampionTooltip
-                          unitId={pivot.bestItemHolder.targetCarryId}
-                        >
+                        <ChampionTooltip unitId={cId}>
                           <div
                             className={`h-5 w-5 rounded ${getCostFrameClass(
                               cChamp?.cost ?? 4
@@ -367,8 +420,52 @@ export function CompCard({
                           </div>
                         </ChampionTooltip>
                       </>
-                    );
-                  })()}
+                    )}
+                  </div>
+                );
+              })()}
+
+              {!expanded && hasHandFilters && pivot && pivot.craftableNow.length > 0 && (
+                <div className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-200">
+                  <span className="font-semibold">Slam agora:</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {pivot.craftableNow.slice(0, 3).map((cItem, idx) => {
+                      const itemName =
+                        resolveItem(cItem.itemId, data?.items)?.name ??
+                        cItem.itemId;
+                      const carryChampTarget =
+                        data?.champions[cItem.targetCarryId];
+                      const carryName =
+                        carryChampTarget?.name ?? cItem.targetCarryId;
+                      return (
+                        <div
+                          key={`${cItem.itemId}-pill-${idx}`}
+                          title={`${itemName} → ${carryName}`}
+                          className="flex items-center gap-1 rounded bg-[#0A0A10]/70 px-1 py-0.5"
+                        >
+                          <ItemIconWithTooltip itemId={cItem.itemId} size={15} />
+                          <span className="text-[10px] text-[#6B7280]">→</span>
+                          <ChampionTooltip unitId={cItem.targetCarryId}>
+                            <div
+                              className={`h-4 w-4 rounded ${getCostFrameClass(
+                                carryChampTarget?.cost ?? 4
+                              )}`}
+                            >
+                              <div className="h-full w-full overflow-hidden rounded-[2px] bg-[#0A0A10]">
+                                {carryChampTarget?.icon && (
+                                  <img
+                                    src={carryChampTarget.icon}
+                                    alt={carryName}
+                                    className="h-full w-full object-cover"
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          </ChampionTooltip>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -447,24 +544,65 @@ export function CompCard({
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
                   Jogos
                 </p>
-                <p className="text-sm font-semibold text-[#9CA3AF]">
-                  {comp.games_played}
-                </p>
+                <div className="flex items-center justify-center gap-1">
+                  <p className="text-sm font-semibold text-[#9CA3AF]">
+                    {comp.games_played}
+                  </p>
+                  {comp.games_played < 100 && (
+                    <span
+                      title="Menos de 100 jogos registrados nesta região — os números podem variar"
+                      className="rounded border border-amber-500/35 bg-amber-500/10 px-1 py-0.5 text-[9px] font-bold text-amber-300"
+                    >
+                      Amostra baixa
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
-            <div
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                expanded
-                  ? "border-[#8B5CF6]/45 bg-[#8B5CF6]/15 text-[#C4B5FD]"
-                  : "border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF]"
-              }`}
-            >
-              <ChevronDown
-                className={`h-4 w-4 transition-transform duration-200 ${
-                  expanded ? "rotate-180" : ""
+            <div className="flex items-center gap-1.5">
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFavorite();
+                  }}
+                  title={
+                    isFavorite
+                      ? "Remover dos favoritos"
+                      : "Favoritar composição"
+                  }
+                  aria-label={
+                    isFavorite
+                      ? "Remover dos favoritos"
+                      : "Favoritar composição"
+                  }
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                    isFavorite
+                      ? "border-amber-400/50 bg-amber-500/15 text-amber-300"
+                      : "border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF] hover:border-amber-400/40 hover:text-amber-300"
+                  }`}
+                >
+                  <Star
+                    className={`h-4 w-4 ${isFavorite ? "fill-amber-300" : ""}`}
+                  />
+                </button>
+              )}
+
+              <div
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                  expanded
+                    ? "border-[#8B5CF6]/45 bg-[#8B5CF6]/15 text-[#C4B5FD]"
+                    : "border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF]"
                 }`}
-              />
+              >
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-200 ${
+                    expanded ? "rotate-180" : ""
+                  }`}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -473,6 +611,296 @@ export function CompCard({
       {/* Estado Expandido: Bento Grid 12 Colunas estilo TFTAcademy */}
       {expanded && (
         <div className="rounded-b-xl border-t border-white/[0.08] bg-[#0D0E17] p-4 sm:p-5">
+          {/* Faixa dedicada do Assistente quando há filtros ativos na barra "Na Mão" */}
+          {hasHandFilters && pivot && (
+            <div className="mb-4 rounded-xl border border-[#8B5CF6]/40 bg-[#18142B]/80 p-3.5 sm:p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-[#A78BFA]" />
+                  <h5 className="text-xs font-bold uppercase tracking-wider text-[#C4B5FD]">
+                    Seu Plano com a Mão Atual
+                  </h5>
+                </div>
+                {pivot.matchScore > 0 && (
+                  <span className="rounded-full border border-[#8B5CF6]/40 bg-[#8B5CF6]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#C4B5FD]">
+                    {pivot.matchScore}% Match
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {/* 1. Montar Agora */}
+                <div className="rounded-lg border border-white/[0.08] bg-[#0A0A10]/85 p-3">
+                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                    <Hammer className="h-3.5 w-3.5" />
+                    <span>Montar Agora</span>
+                  </div>
+                  {pivot.craftableNow.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {pivot.craftableNow.slice(0, 4).map((cItem, idx) => {
+                        const holderChamp = cItem.holderId
+                          ? data?.champions[cItem.holderId]
+                          : null;
+                        const carryChampTarget =
+                          data?.champions[cItem.targetCarryId];
+                        const itemInfo = resolveItem(cItem.itemId, data?.items);
+                        const itemName =
+                          itemInfo?.name ??
+                          cItem.itemId.replace(/^DA_|^TFT\d*_Item_/gi, "");
+                        return (
+                          <div
+                            key={`${cItem.itemId}-craft-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-[#131420] px-2 py-1"
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <ItemIconWithTooltip
+                                itemId={cItem.itemId}
+                                size={20}
+                              />
+                              <span className="truncate text-xs font-medium text-[#F4F4F8]">
+                                {itemName}
+                              </span>
+                              <span
+                                className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-bold ${
+                                  cItem.isBiS
+                                    ? "bg-emerald-500/15 text-emerald-300"
+                                    : "bg-white/[0.06] text-[#9CA3AF]"
+                                }`}
+                              >
+                                {cItem.isBiS ? "BiS" : "Subst."}
+                              </span>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1 text-[10px] text-[#9CA3AF]">
+                              {cItem.isDirectEquip ? (
+                                <>
+                                  <span>Equipar em</span>
+                                  <ChampionTooltip unitId={cItem.targetCarryId}>
+                                    <div
+                                      className={`h-5 w-5 rounded ${getCostFrameClass(
+                                        carryChampTarget?.cost ?? 1
+                                      )}`}
+                                    >
+                                      <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#0A0A10]">
+                                        {carryChampTarget?.icon && (
+                                          <img
+                                            src={carryChampTarget.icon}
+                                            alt={carryChampTarget.name}
+                                            className="h-full w-full object-cover"
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+                                  </ChampionTooltip>
+                                </>
+                              ) : cItem.holderId ? (
+                                <>
+                                  <ChampionTooltip unitId={cItem.holderId}>
+                                    <div
+                                      className={`h-5 w-5 rounded ${getCostFrameClass(
+                                        holderChamp?.cost ?? 1
+                                      )}`}
+                                    >
+                                      <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#0A0A10]">
+                                        {holderChamp?.icon && (
+                                          <img
+                                            src={holderChamp.icon}
+                                            alt={holderChamp.name}
+                                            className="h-full w-full object-cover"
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+                                  </ChampionTooltip>
+                                  <span className="text-[#6B7280]">→</span>
+                                  <ChampionTooltip unitId={cItem.targetCarryId}>
+                                    <div
+                                      className={`h-5 w-5 rounded ${getCostFrameClass(
+                                        carryChampTarget?.cost ?? 4
+                                      )}`}
+                                    >
+                                      <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#0A0A10]">
+                                        {carryChampTarget?.icon && (
+                                          <img
+                                            src={carryChampTarget.icon}
+                                            alt={carryChampTarget.name}
+                                            className="h-full w-full object-cover"
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+                                  </ChampionTooltip>
+                                </>
+                              ) : (
+                                <>
+                                  <span>Para</span>
+                                  <ChampionTooltip unitId={cItem.targetCarryId}>
+                                    <div
+                                      className={`h-5 w-5 rounded ${getCostFrameClass(
+                                        carryChampTarget?.cost ?? 4
+                                      )}`}
+                                    >
+                                      <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#0A0A10]">
+                                        {carryChampTarget?.icon && (
+                                          <img
+                                            src={carryChampTarget.icon}
+                                            alt={carryChampTarget.name}
+                                            className="h-full w-full object-cover"
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+                                  </ChampionTooltip>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#6B7280]">
+                      Nenhum item completo fechado ainda com os componentes atuais.
+                    </p>
+                  )}
+                </div>
+
+                {/* 2. Falta 1 Componente */}
+                <div className="rounded-lg border border-white/[0.08] bg-[#0A0A10]/85 p-3">
+                  <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    Falta 1 Componente
+                  </div>
+                  {pivot.almostCraftable.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {pivot.almostCraftable.map((aItem, idx) => {
+                        const targetChamp = data?.champions[aItem.targetCarryId];
+                        return (
+                          <div
+                            key={`${aItem.itemId}-almost-${idx}`}
+                            title={`Para ${targetChamp?.name ?? aItem.targetCarryId}`}
+                            className="flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#131420] px-2 py-1"
+                          >
+                            <ItemIconWithTooltip
+                              itemId={aItem.itemId}
+                              size={20}
+                            />
+                            <span className="text-[10px] text-[#9CA3AF]">
+                              falta
+                            </span>
+                            <ItemIconWithTooltip
+                              itemId={aItem.missingComponentId}
+                              size={18}
+                            />
+                            <ChampionTooltip unitId={aItem.targetCarryId}>
+                              <div
+                                className={`ml-0.5 h-4 w-4 rounded ${getCostFrameClass(
+                                  targetChamp?.cost ?? 4
+                                )}`}
+                              >
+                                <div className="h-full w-full overflow-hidden rounded-[2px] bg-[#0A0A10]">
+                                  {targetChamp?.icon && (
+                                    <img
+                                      src={targetChamp.icon}
+                                      alt={targetChamp.name}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            </ChampionTooltip>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#6B7280]">
+                      Selecione componentes para ver receitas a 1 peça de fechar.
+                    </p>
+                  )}
+                </div>
+
+                {/* 3. Próximas Peças */}
+                <div className="rounded-lg border border-white/[0.08] bg-[#0A0A10]/85 p-3">
+                  <div className="mb-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#C4B5FD]">
+                    <span>Próximas Peças</span>
+                    {pivot.unitProgress && (
+                      <span className="text-[10px] font-semibold text-emerald-300">
+                        {pivot.unitProgress.ownedCoreCount}/
+                        {pivot.unitProgress.totalCoreCount} na mão
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {pivot.unitProgress?.ownedUnitIds.slice(0, 3).map((uid) => {
+                      const champ = data?.champions[uid];
+                      return (
+                        <div
+                          key={`${uid}-owned`}
+                          className="relative"
+                          title={`${champ?.name ?? uid} (já na mão)`}
+                        >
+                          <ChampionTooltip unitId={uid}>
+                            <div
+                              className={`h-7 w-7 rounded ${getCostFrameClass(
+                                champ?.cost ?? 1
+                              )}`}
+                            >
+                              <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#131420]">
+                                {champ?.icon && (
+                                  <img
+                                    src={champ.icon}
+                                    alt={champ.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          </ChampionTooltip>
+                          <span className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-[9px] text-slate-950">
+                            ✓
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {(
+                      pivot.unitProgress?.missingKeyUnits ??
+                      rosterUnits
+                        .filter((u) => u.is_carry || u.best_items.length > 0)
+                        .slice(0, 3)
+                        .map((u) => u.unit_id)
+                    ).map((uid) => {
+                      const champ = data?.champions[uid];
+                      return (
+                        <div
+                          key={`${uid}-next`}
+                          title={`Buscar: ${champ?.name ?? uid}`}
+                        >
+                          <ChampionTooltip unitId={uid}>
+                            <div
+                              className={`h-7 w-7 rounded opacity-90 ${getCostFrameClass(
+                                champ?.cost ?? 1
+                              )}`}
+                            >
+                              <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#131420]">
+                                {champ?.icon && (
+                                  <img
+                                    src={champ.icon}
+                                    alt={champ.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          </ChampionTooltip>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             {/* COLUNA ESQUERDA: Hero Card + Augments */}
             <div className="flex flex-col gap-4 lg:col-span-4 xl:col-span-3">
@@ -588,10 +1016,56 @@ export function CompCard({
 
                   {/* Botões de ação compactos */}
                   <div className="flex items-center gap-1.5">
+                    {onToggleFavorite && (
+                      <button
+                        type="button"
+                        onClick={onToggleFavorite}
+                        title={
+                          isFavorite
+                            ? "Remover dos favoritos"
+                            : "Favoritar composição"
+                        }
+                        aria-label={
+                          isFavorite
+                            ? "Remover dos favoritos"
+                            : "Favoritar composição"
+                        }
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                          isFavorite
+                            ? "border-amber-400/50 bg-amber-500/15 text-amber-300"
+                            : "border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF] hover:border-amber-400/40 hover:text-amber-300"
+                        }`}
+                      >
+                        <Star
+                          className={`h-4 w-4 ${
+                            isFavorite ? "fill-amber-300" : ""
+                          }`}
+                        />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      title="Copiar link"
+                      aria-label="Copiar link da composição"
+                      className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0A0A10] px-2 text-[#9CA3AF] hover:border-[#8B5CF6]/45 hover:text-[#C4B5FD] transition-colors"
+                    >
+                      {linkCopied ? (
+                        <>
+                          <Check className="h-4 w-4 text-emerald-400" />
+                          <span className="text-[11px] font-semibold text-emerald-400">
+                            Link copiado!
+                          </span>
+                        </>
+                      ) : (
+                        <Link2 className="h-4 w-4" />
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={handleCopySummary}
                       title="Copiar Resumo"
+                      aria-label="Copiar resumo da composição"
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF] hover:border-[#8B5CF6]/45 hover:text-[#C4B5FD] transition-colors"
                     >
                       {copied ? (
@@ -602,8 +1076,12 @@ export function CompCard({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setBoardResetSignal((n) => n + 1)}
+                      onClick={() => {
+                        setBoardResetSignal((n) => n + 1);
+                        onBoardChange?.(null);
+                      }}
                       title="Resetar Tabuleiro"
+                      aria-label="Resetar tabuleiro"
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF] hover:border-[#8B5CF6]/45 hover:text-[#C4B5FD] transition-colors"
                     >
                       <RotateCcw className="h-4 w-4" />
@@ -612,6 +1090,7 @@ export function CompCard({
                       type="button"
                       onClick={onToggleExpand}
                       title="Fechar"
+                      aria-label="Fechar card da composição"
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#0A0A10] text-[#9CA3AF] hover:border-rose-500/45 hover:text-rose-300 transition-colors"
                     >
                       <X className="h-4 w-4" />
@@ -796,12 +1275,107 @@ export function CompCard({
                 </div>
               </div>
 
+              {/* Melhorias de Fim de Jogo (Capstones custo 6-7 dentro do cluster) */}
+              {(comp.late_game_upgrades?.length ?? 0) > 0 && (
+                <div className="rounded-xl border border-[#8B5CF6]/25 bg-[#131420] p-3.5">
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <h5 className="text-[11px] font-bold uppercase tracking-wider text-[#C4B5FD]">
+                      Melhorias de Fim de Jogo
+                    </h5>
+                    <span className="text-[10px] text-[#9CA3AF]">
+                      Resultado de quem chegou com…
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                    {(comp.late_game_upgrades ?? []).map((up) => {
+                      const upChamp = data?.champions[up.character_id];
+                      const upCost = upChamp?.cost ?? 6;
+                      const upName =
+                        upChamp?.name ??
+                        up.character_id.replace(/^DA_|^TFT\d+_/gi, "");
+                      const deltaText =
+                        up.delta < 0
+                          ? up.delta.toFixed(2)
+                          : up.delta > 0
+                          ? `+${up.delta.toFixed(2)}`
+                          : "0.00";
+                      const deltaCls =
+                        up.delta < 0
+                          ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                          : up.delta > 0
+                          ? "border-rose-500/35 bg-rose-500/15 text-rose-300"
+                          : "border-white/[0.1] bg-white/[0.05] text-[#9CA3AF]";
+
+                      return (
+                        <Link
+                          key={up.character_id}
+                          href={`/champions/${encodeURIComponent(
+                            up.character_id
+                          )}?region=${encodeURIComponent(comp.platform)}`}
+                          className="group flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#0A0A10] px-2.5 py-2 hover:border-[#8B5CF6]/45 hover:bg-[#191B2B] transition-colors"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <ChampionTooltip unitId={up.character_id}>
+                              <div
+                                className={`h-8 w-8 shrink-0 rounded-md ${getCostFrameClass(
+                                  upCost
+                                )}`}
+                              >
+                                <div className="h-full w-full overflow-hidden rounded-[4px] bg-[#131420]">
+                                  {upChamp?.icon && (
+                                    <img
+                                      src={upChamp.icon}
+                                      alt={upName}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            </ChampionTooltip>
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-[#F4F4F8] group-hover:text-[#C4B5FD]">
+                                Com {upName}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 text-[10px] text-[#9CA3AF]">
+                                <span>
+                                  AVP{" "}
+                                  <strong className={getAvpTextClass(up.avg_placement)}>
+                                    {Number(up.avg_placement).toFixed(2)}
+                                  </strong>{" "}
+                                  • {up.games} jogos
+                                </span>
+                                {up.games < 30 && (
+                                  <span
+                                    title="Menos de 30 jogos registrados — os números podem variar"
+                                    className="rounded border border-amber-500/35 bg-amber-500/10 px-1 py-0.5 text-[9px] font-semibold text-amber-300"
+                                  >
+                                    Amostra baixa
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-extrabold ${deltaCls}`}
+                          >
+                            {deltaText}
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Faixa Inferior: Posicionamento (9 col) + Alt Builds (3 col) */}
               <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
                 <div className="xl:col-span-9">
                   <HexBoard
                     units={rosterUnits}
                     resetSignal={boardResetSignal}
+                    initialBoardParam={initialBoardParam}
+                    onBoardChange={onBoardChange}
                   />
                 </div>
 
@@ -869,6 +1443,82 @@ export function CompCard({
               </div>
             </div>
           </div>
+
+          {/* Plano de Jogo por Fase (Início, Meio e Final) */}
+          {gameplan && (
+            <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#131420] p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-[#9CA3AF]">
+                  Plano de Jogo por Fase
+                </h5>
+                <span className="rounded-full border border-[#8B5CF6]/35 bg-[#8B5CF6]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#C4B5FD]">
+                  Curva: {gameplan.curve}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {[gameplan.early, gameplan.mid, gameplan.late].map((phase) => (
+                  <div
+                    key={phase.stageLabel}
+                    className="flex flex-col justify-between rounded-lg border border-white/[0.06] bg-[#0A0A10] p-3"
+                  >
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#A78BFA]">
+                        {phase.stageLabel}
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold text-[#F4F4F8]">
+                        {phase.title}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#9CA3AF]">
+                        {phase.tip}
+                      </p>
+                    </div>
+
+                    {(phase.unitIds.length > 0 || phase.highlightItemId) && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2">
+                        {phase.unitIds.map((uid) => {
+                          const champ = data?.champions[uid];
+                          return (
+                            <ChampionTooltip
+                              key={`${phase.stageLabel}-${uid}`}
+                              unitId={uid}
+                            >
+                              <div
+                                className={`h-6 w-6 rounded ${getCostFrameClass(
+                                  champ?.cost ?? 1
+                                )}`}
+                              >
+                                <div className="h-full w-full overflow-hidden rounded-[3px] bg-[#131420]">
+                                  {champ?.icon && (
+                                    <img
+                                      src={champ.icon}
+                                      alt={champ.name}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            </ChampionTooltip>
+                          );
+                        })}
+                        {phase.highlightItemId && (
+                          <div className="ml-auto flex items-center gap-1 rounded border border-white/[0.08] bg-[#131420] px-1.5 py-0.5">
+                            <span className="text-[10px] text-[#9CA3AF]">
+                              1º Item:
+                            </span>
+                            <ItemIconWithTooltip
+                              itemId={phase.highlightItemId}
+                              size={18}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
